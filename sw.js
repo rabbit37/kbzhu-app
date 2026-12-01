@@ -1,6 +1,6 @@
-const CACHE = 'kbzhu-shell-v2';
+const CACHE = 'kbzhu-shell-v3';
 const SHELL = [
-  './', './index.html', './app.js', './manifest.json',
+  './', './index.html', './app.js', './styles.css', './manifest.json',
   './vendor/zxing.min.js', './icons/icon.svg', './icons/icon-180.png'
 ];
 

@@ -1,259 +1,753 @@
 (() => {
   'use strict';
 
+  const $ = (id) => document.getElementById(id);
+  const STORE = 'kbzhu-app-v2';
+
   const state = {
     product: null,
     grams: 100,
-    ingredients: []
+    dishes: [],
+    activeDishId: null,
+    diary: [],
+    goal: 2000
   };
 
-  const $ = (id) => document.getElementById(id);
-  const round = (value) => Number.isFinite(value) ? Math.round(value * 10) / 10 : null;
-  const valueOrNull = (value) => {
-    if (value == null || value === '') return null;
-    const number = Number(value);
-    return Number.isFinite(number) ? number : null;
+  /* ---------------- утилиты ---------------- */
+  const round = (v) => (Number.isFinite(v) ? Math.round(v * 10) / 10 : null);
+  const num = (v) => {
+    if (v == null || v === '') return null;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : null;
   };
-  const fmt = (value, suffix = '') => value == null ? 'н/д' : `${round(value)}${suffix}`;
+  const fmt = (v, s = '') => (v == null ? 'н/д' : `${round(v)}${s}`);
+  const esc = (v) => String(v).replace(/[&<>'"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[c]));
+  const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
-  function ensureControls() {
-    const card = $('product-card');
-    if (!card || $('portion-controls')) return;
-    card.insertAdjacentHTML('beforeend', `
-      <div id="portion-controls" style="margin-top:16px">
-        <label class="label" for="portion-grams">Вес порции, г</label>
-        <div class="field">
-          <input class="input" id="portion-grams" type="number" min="1" step="1" value="100" inputmode="numeric">
-          <button class="btn" id="btn-add-dish" type="button">В блюдо</button>
+  const calc = (per100, grams) => (per100 == null ? null : (per100 * grams) / 100);
+
+  function toast(message, ms = 2600) {
+    const el = $('toast');
+    el.textContent = message;
+    el.hidden = false;
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => { el.hidden = true; }, ms);
+  }
+
+  /* ---------------- хранилище ---------------- */
+  function save() {
+    try {
+      localStorage.setItem(STORE, JSON.stringify({
+        dishes: state.dishes,
+        activeDishId: state.activeDishId,
+        diary: state.diary,
+        goal: state.goal,
+        theme: document.documentElement.dataset.theme
+      }));
+    } catch (_) { /* приватный режим — молча живём в памяти */ }
+  }
+
+  function load() {
+    try {
+      const raw = localStorage.getItem(STORE);
+      if (!raw) return;
+      const data = JSON.parse(raw);
+      if (Array.isArray(data.dishes)) state.dishes = data.dishes;
+      if (Array.isArray(data.diary)) state.diary = data.diary;
+      if (typeof data.goal === 'number') state.goal = data.goal;
+      if (typeof data.theme === 'string') document.documentElement.dataset.theme = data.theme;
+      if (data.activeDishId) state.activeDishId = data.activeDishId;
+    } catch (_) { /* повреждённые данные игнорируем */ }
+  }
+
+  /* ---------------- блюда ---------------- */
+  function newDish(name) {
+    const dish = {
+      id: uid(),
+      name: name || `Блюдо ${state.dishes.length + 1}`,
+      ingredients: [],
+      createdAt: Date.now()
+    };
+    state.dishes.push(dish);
+    state.activeDishId = dish.id;
+    save();
+    renderDishes();
+    return dish;
+  }
+
+  function activeDish() {
+    return state.dishes.find((d) => d.id === state.activeDishId) || null;
+  }
+
+  function ensureDish() {
+    return activeDish() || newDish();
+  }
+
+  function ingredientTotals(item) {
+    return {
+      kcal: calc(item.kcal, item.grams),
+      protein: calc(item.protein, item.grams),
+      fat: calc(item.fat, item.grams),
+      carbs: calc(item.carbs, item.grams)
+    };
+  }
+
+  function dishTotals(dish) {
+    const sum = { kcal: 0, protein: 0, fat: 0, carbs: 0, grams: 0, partial: false };
+    (dish?.ingredients || []).forEach((item) => {
+      const t = ingredientTotals(item);
+      ['kcal', 'protein', 'fat', 'carbs'].forEach((k) => {
+        if (t[k] == null) sum.partial = true;
+        else if (sum[k] != null) sum[k] += t[k];
+      });
+      sum.grams += item.grams;
+    });
+    return sum;
+  }
+
+  function renderDishes() {
+    const tabs = $('dish-tabs');
+    tabs.innerHTML = '';
+    state.dishes.forEach((dish) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'dish-tab' + (dish.id === state.activeDishId ? ' is-active' : '');
+      btn.dataset.dish = dish.id;
+      btn.textContent = dish.name || 'Без названия';
+      btn.addEventListener('click', () => {
+        state.activeDishId = dish.id;
+        save();
+        renderDishes();
+      });
+      tabs.appendChild(btn);
+    });
+
+    const dish = activeDish();
+    const nameInput = $('dish-name');
+    const list = $('dish-ingredients');
+    list.innerHTML = '';
+
+    if (!dish) {
+      nameInput.value = '';
+      nameInput.placeholder = 'Название блюда';
+      $('dish-empty').hidden = false;
+      $('dish-empty').textContent = 'Блюд пока нет. Нажмите «Новое блюдо».';
+      $('dish-totals').innerHTML = '';
+      $('btn-cook').disabled = true;
+      $('btn-delete-dish').disabled = true;
+      renderTargetDishes();
+      return;
+    }
+
+    nameInput.value = dish.name;
+    $('btn-delete-dish').disabled = false;
+    $('dish-empty').hidden = dish.ingredients.length > 0;
+
+    dish.ingredients.forEach((item, index) => {
+      const t = ingredientTotals(item);
+      const row = document.createElement('div');
+      row.className = 'ingredient';
+      row.innerHTML = `
+        <div class="ingredient__body">
+          <div class="ingredient__name">${esc(item.name)}</div>
+          <div class="ingredient__meta">${item.grams} г · ${fmt(t.kcal)} ккал · Б ${fmt(t.protein)} · Ж ${fmt(t.fat)} · У ${fmt(t.carbs)}</div>
         </div>
-        <div id="portion-total" class="hint" style="margin-top:8px"></div>
-      </div>`);
-    $('portion-grams').addEventListener('input', () => {
-      state.grams = Math.max(1, Number($('portion-grams').value) || 1);
-      renderPortion();
+        <div class="ingredient__actions">
+          <button class="mini-btn" type="button" data-edit="${index}" aria-label="Изменить">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20h4l10-10-4-4L4 16v4z"/></svg>
+          </button>
+          <button class="mini-btn is-danger" type="button" data-del="${index}" aria-label="Удалить">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 7h14M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>
+          </button>
+        </div>`;
+      list.appendChild(row);
+
+      row.querySelector('[data-del]').addEventListener('click', () => {
+        dish.ingredients.splice(index, 1);
+        save();
+        renderDishes();
+      });
+      row.querySelector('[data-edit]').addEventListener('click', () => openIngredientEditor(row, dish, index));
     });
-    $('btn-add-dish').addEventListener('click', addCurrentIngredient);
+
+    const total = dishTotals(dish);
+    $('dish-totals').innerHTML = `
+      <div class="totals__line"><span>Вес блюда</span><b>${round(total.grams)} г</b></div>
+      <div class="totals__line"><span>Калории</span><b>${fmt(total.kcal)} ккал</b></div>
+      <div class="totals__line"><span>Белки</span><b>${fmt(total.protein)} г</b></div>
+      <div class="totals__line"><span>Жиры</span><b>${fmt(total.fat)} г</b></div>
+      <div class="totals__line"><span>Углеводы</span><b>${fmt(total.carbs)} г</b></div>
+      ${total.partial ? '<p class="hint error">Часть данных отсутствует — итог неполный.</p>' : ''}`;
+
+    $('btn-cook').disabled = dish.ingredients.length === 0;
+    renderTargetDishes();
   }
 
-  function renderProduct(product) {
-    state.product = product;
-    $('manual-product-form')?.remove();
-    state.grams = 100;
-    ensureControls();
-    $('portion-grams').value = '100';
-    const card = $('product-card');
-    card.querySelector('.product__name').textContent = product.name || 'Без названия';
-    card.querySelector('.product__brand').textContent = product.brand || 'Источник: Open Food Facts';
-    const values = [product.kcal, product.protein, product.fat, product.carbs];
-    card.querySelectorAll('.nutri b').forEach((node, index) => {
-      node.textContent = fmt(values[index]);
+  function openIngredientEditor(row, dish, index) {
+    const item = dish.ingredients[index];
+    const editor = document.createElement('div');
+    editor.className = 'inline-edit';
+    editor.innerHTML = `
+      <input class="input" type="text" value="${esc(item.name)}" aria-label="Название" data-field="name">
+      <input class="input" type="number" min="1" step="1" value="${item.grams}" aria-label="Вес" data-field="grams" style="max-width:92px">
+      <button class="btn btn-secondary" type="button" style="min-height:44px;padding:0 12px">ОК</button>`;
+    row.replaceWith(editor);
+
+    const nameField = editor.querySelector('[data-field="name"]');
+    const gramsField = editor.querySelector('[data-field="grams"]');
+    const apply = () => {
+      const name = nameField.value.trim();
+      const grams = Math.max(1, Math.round(num(gramsField.value) || 1));
+      if (name) item.name = name;
+      item.grams = grams;
+      save();
+      renderDishes();
+    };
+    editor.querySelector('button').addEventListener('click', apply);
+    gramsField.addEventListener('keydown', (e) => { if (e.key === 'Enter') apply(); });
+    nameField.addEventListener('keydown', (e) => { if (e.key === 'Enter') apply(); });
+    nameField.focus();
+  }
+
+  function renderTargetDishes() {
+    const select = $('target-dish');
+    select.innerHTML = '';
+    if (!state.dishes.length) {
+      const opt = document.createElement('option');
+      opt.textContent = 'Новое блюдо';
+      opt.value = '';
+      select.appendChild(opt);
+      return;
+    }
+    state.dishes.forEach((dish) => {
+      const opt = document.createElement('option');
+      opt.value = dish.id;
+      opt.textContent = dish.name || 'Без названия';
+      if (dish.id === state.activeDishId) opt.selected = true;
+      select.appendChild(opt);
     });
-    renderPortion();
   }
 
-  function renderPortion() {
-    const p = state.product;
-    if (!p || !$('portion-total')) return;
-    const g = state.grams;
-    $('portion-total').textContent = `На ${g} г: ${fmt(calc(p.kcal, g))} ккал · Б ${fmt(calc(p.protein, g))} г · Ж ${fmt(calc(p.fat, g))} г · У ${fmt(calc(p.carbs, g))} г`;
+  /* ---------------- дневник ---------------- */
+  function todayKey() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   }
 
-  function calc(value100, grams) {
-    return value100 == null ? null : value100 * grams / 100;
+  function renderDiary() {
+    const list = $('diary-list');
+    list.innerHTML = '';
+    const today = todayKey();
+
+    const entries = [...state.diary].sort((a, b) => b.createdAt - a.createdAt);
+    $('diary-empty').hidden = entries.length > 0;
+
+    entries.forEach((entry) => {
+      const row = document.createElement('div');
+      row.className = 'diary-item';
+      row.innerHTML = `
+        <div class="diary-head">
+          <div class="diary-name">${esc(entry.name)}</div>
+          <div class="diary-date">${esc(entry.dateLabel)}</div>
+        </div>
+        <div class="diary-meta">${fmt(entry.kcal)} ккал · Б ${fmt(entry.protein)} · Ж ${fmt(entry.fat)} · У ${fmt(entry.carbs)}</div>
+        ${Array.isArray(entry.ingredients) && entry.ingredients.length
+          ? `<details class="diary-details"><summary>Состав (${entry.ingredients.length})</summary>
+               <ul class="diary-ingredients">${entry.ingredients
+                 .map((i) => `<li>${esc(i.name)} — ${round(i.grams)} г</li>`)
+                 .join('')}</ul>
+             </details>`
+          : ''}
+        <div class="stars"></div>`;
+      list.appendChild(row);
+
+      const stars = row.querySelector('.stars');
+      for (let i = 1; i <= 5; i += 1) {
+        const star = document.createElement('button');
+        star.type = 'button';
+        star.className = 'star' + (entry.rating >= i ? ' is-on' : '');
+        star.textContent = '★';
+        star.setAttribute('aria-label', `Оценка ${i}`);
+        star.addEventListener('click', () => {
+          entry.rating = entry.rating === i ? 0 : i;
+          save();
+          renderDiary();
+        });
+        stars.appendChild(star);
+      }
+    });
+
+    const sumToday = state.diary
+      .filter((e) => e.dateKey === today)
+      .reduce((s, e) => s + (e.kcal || 0), 0);
+
+    $('diary-today').textContent = `${round(sumToday)} ккал`;
+    const goal = state.goal || 0;
+    const pct = goal > 0 ? Math.min(100, (sumToday / goal) * 100) : 0;
+    $('goal-bar').style.width = `${pct}%`;
+    $('goal-left').textContent = goal > 0
+      ? `Осталось ${round(Math.max(0, goal - sumToday))} ккал из ${goal}`
+      : 'Укажите цель по калориям';
+    const goalInput = $('goal-input');
+    if (document.activeElement !== goalInput) goalInput.value = goal || '';
   }
 
+  /* ---------------- сканер ---------------- */
+  let reader = null;
+  let scanning = false;
+  let torchOn = false;
+  let videoTrack = null;
+
+  function showScanner(show) {
+    $('scanner').hidden = !show;
+    $('btn-scan').textContent = 'Сканировать';
+  }
+
+  async function stopScanner() {
+    scanning = false;
+    try { reader?.reset(); } catch (_) { /* noop */ }
+    reader = null;
+    try {
+      videoTrack?.stop();
+      videoTrack = null;
+    } catch (_) { /* noop */ }
+    const video = $('camera-video');
+    if (video.srcObject) {
+      video.srcObject.getTracks().forEach((t) => t.stop());
+      video.srcObject = null;
+    }
+    torchOn = false;
+    $('btn-torch').classList.remove('is-on');
+    showScanner(false);
+  }
+
+  async function startScanner() {
+    if (scanning) return;
+    if (!window.ZXing || !window.ZXing.BrowserMultiFormatReader) {
+      toast('Сканер не загрузился. Введите код вручную.');
+      return;
+    }
+    if (!window.isSecureContext) {
+      toast('Камера работает только по HTTPS. Введите код вручную.');
+      return;
+    }
+
+    $('lookup-error').hidden = true;
+    showScanner(true);
+    scanning = true;
+    $('btn-scan').textContent = 'Ищу камеру…';
+
+    try {
+      reader = new ZXing.BrowserMultiFormatReader();
+      const video = $('camera-video');
+
+      // decodeFromVideoDevice резолвится только при остановке — не ждём его.
+      const started = reader.decodeFromVideoDevice(undefined, video, (result) => {
+        if (!result || !scanning) return;
+        const text = String(result.getText() || '').trim();
+        if (!text) return;
+        scanning = false;
+        stopScanner();
+        handleScanned(text);
+      });
+
+      if (started && typeof started.catch === 'function') {
+        started.catch((error) => {
+          if (!scanning) return;
+          stopScanner();
+          toast(cameraErrorText(error));
+        });
+      }
+
+      // поток появляется асинхронно — забираем трек для фонарика
+      const grabTrack = (attempt = 0) => {
+        if (!scanning) return;
+        const track = video.srcObject?.getVideoTracks?.()[0] || null;
+        if (track) {
+          videoTrack = track;
+          $('btn-scan').textContent = 'Сканировать';
+          return;
+        }
+        if (attempt < 20) setTimeout(() => grabTrack(attempt + 1), 150);
+        else {
+          toast('Камера не запустилась. Введите код вручную.');
+          stopScanner();
+        }
+      };
+      grabTrack();
+    } catch (error) {
+      stopScanner();
+      toast(cameraErrorText(error));
+    }
+  }
+
+  function cameraErrorText(error) {
+    const text = `${error?.name || ''} ${error?.message || ''}`;
+    if (/NotAllowed|Permission/i.test(text)) return 'Доступ к камере запрещён. Разрешите его в настройках Safari.';
+    if (/NotFound|Devices|Overconstrained/i.test(text)) return 'Камера не найдена на этом устройстве.';
+    return error?.message || 'Не удалось запустить камеру.';
+  }
+
+  async function toggleTorch() {
+    if (!videoTrack) return;
+    try {
+      torchOn = !torchOn;
+      await videoTrack.applyConstraints({ advanced: [{ torch: torchOn }] });
+      $('btn-torch').classList.toggle('is-on', torchOn);
+    } catch (_) {
+      torchOn = false;
+      $('btn-torch').classList.remove('is-on');
+      toast('Фонарик недоступен на этом устройстве.');
+    }
+  }
+
+  function handleScanned(text) {
+    const clean = String(text).trim();
+
+    // обычный товарный штрихкод
+    if (/^\d{8,14}$/.test(clean)) {
+      $('barcode').value = clean;
+      lookup(clean);
+      return;
+    }
+
+    // QR со ссылкой на товар: ищем числовой код внутри
+    const digits = clean.match(/\d{8,14}/);
+    if (digits) {
+      $('barcode').value = digits[0];
+      toast('Из QR взят код товара');
+      lookup(digits[0]);
+      return;
+    }
+
+    if (/^https?:\/\//i.test(clean)) {
+      toast('Это QR-ссылка, а не код продукта. Введите штрихкод вручную.');
+      return;
+    }
+
+    $('barcode').value = clean;
+    toast('Код прочитан, но это не товарный штрихкод.');
+  }
+
+  /* ---------------- Open Food Facts ---------------- */
   function readNutriments(n) {
-    let kcal = valueOrNull(n['energy-kcal_100g']);
-    if (kcal == null && valueOrNull(n['energy_100g']) != null) kcal = valueOrNull(n['energy_100g']) / 4.184;
+    let kcal = num(n['energy-kcal_100g']);
+    if (kcal == null) {
+      const kj = num(n['energy_100g']);
+      if (kj != null) kcal = kj / 4.184;
+    }
     return {
       kcal: round(kcal),
-      protein: round(valueOrNull(n['proteins_100g'])),
-      fat: round(valueOrNull(n['fat_100g'])),
-      carbs: round(valueOrNull(n['carbohydrates_100g']))
+      protein: round(num(n['proteins_100g'])),
+      fat: round(num(n['fat_100g'])),
+      carbs: round(num(n['carbohydrates_100g']))
     };
   }
 
   async function lookup(code) {
-    if (!/^\d{8,14}$/.test(code)) throw new Error('Введите корректный штрихкод: от 8 до 14 цифр.');
-    if (!navigator.onLine) throw new Error('Нет интернета. Введите данные продукта вручную.');
-    let response;
-    try {
-      response = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json?fields=product_name,product_name_ru,brands,nutriments`);
-    } catch (_) {
-      throw new Error('Не удалось связаться с базой. Проверьте интернет или введите данные вручную.');
+    const clean = String(code).replace(/\D/g, '');
+    $('lookup-error').hidden = true;
+
+    if (!/^\d{8,14}$/.test(clean)) {
+      showError('Введите корректный штрихкод: от 8 до 14 цифр.');
+      return;
     }
-    if (!response.ok) throw new Error(`База продуктов временно недоступна (${response.status}).`);
-    const data = await response.json();
-    if (data.status !== 1 || !data.product) throw new Error('Продукт не найден в базе. Введите КБЖУ вручную.');
-    const n = readNutriments(data.product.nutriments || {});
-    return {
-      name: data.product.product_name_ru || data.product.product_name || `Штрихкод ${code}`,
-      brand: data.product.brands || '',
-      code,
-      ...n
-    };
+    if (!navigator.onLine) {
+      showError('Нет интернета. Введите данные продукта вручную.');
+      $('manual-product-form').hidden = false;
+      return;
+    }
+
+    const btn = $('btn-lookup');
+    btn.disabled = true;
+    btn.textContent = 'Ищу…';
+
+    try {
+      const res = await fetch(
+        `https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(clean)}.json` +
+        '?fields=product_name,product_name_ru,brands,nutriments,expiration_date'
+      );
+      if (!res.ok) throw new Error(`База недоступна (${res.status}). Попробуйте позже.`);
+      const data = await res.json();
+
+      if (data.status !== 1 || !data.product) {
+        showError('Продукт не найден в базе. Введите КБЖУ вручную.');
+        $('manual-product-form').hidden = false;
+        return;
+      }
+
+      const p = data.product;
+      renderProduct({
+        name: p.product_name_ru || p.product_name || `Штрихкод ${clean}`,
+        brand: p.brands || '',
+        code: clean,
+        expiry: p.expiration_date || '',
+        ...readNutriments(p.nutriments || {})
+      });
+      $('manual-product-form').hidden = true;
+    } catch (error) {
+      showError(error.message || 'Не удалось получить данные. Введите вручную.');
+      $('manual-product-form').hidden = false;
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Найти';
+    }
   }
 
   function showError(message) {
-    let box = $('lookup-error');
-    if (!box) {
-      box = document.createElement('p');
-      box.id = 'lookup-error';
-      box.className = 'hint';
-      box.style.color = 'var(--danger)';
-      $('barcode').closest('.card').appendChild(box);
-    }
-    box.textContent = message;
-    let form = $('manual-product-form');
-    if (!form && message) {
-      form = document.createElement('form');
-      form.id = 'manual-product-form';
-      form.style.cssText = 'margin-top:12px;padding-top:12px;border-top:1px solid var(--border)';
-      form.innerHTML = `
-        <p class="label">Ввести данные вручную (на 100 г)</p>
-        <input class="input" name="name" required placeholder="Название продукта" style="margin-bottom:8px">
-        <div class="field"><input class="input" name="kcal" required type="number" min="0" step="0.1" placeholder="ккал"><input class="input" name="protein" required type="number" min="0" step="0.1" placeholder="Белки"></div>
-        <div class="field" style="margin-top:8px"><input class="input" name="fat" required type="number" min="0" step="0.1" placeholder="Жиры"><input class="input" name="carbs" required type="number" min="0" step="0.1" placeholder="Углеводы"></div>
-        <button class="btn btn--primary btn--block" type="submit" style="margin-top:8px">Использовать продукт</button>`;
-      $('barcode').closest('.card').appendChild(form);
-      form.addEventListener('submit', (event) => {
-        event.preventDefault();
-        const data = new FormData(form);
-        renderProduct({ name: data.get('name'), brand: 'Введено вручную', code: '', kcal: valueOrNull(data.get('kcal')), protein: valueOrNull(data.get('protein')), fat: valueOrNull(data.get('fat')), carbs: valueOrNull(data.get('carbs')) });
-        form.remove();
-        box.textContent = '';
-      });
-    }
+    const el = $('lookup-error');
+    el.textContent = message;
+    el.hidden = !message;
   }
 
-  function addCurrentIngredient() {
-    if (!state.product) return;
-    const grams = Math.max(1, Number($('portion-grams').value) || 1);
-    state.ingredients.push({ ...state.product, grams, id: Date.now() + Math.random() });
-    renderIngredients();
-    document.querySelector('[data-view="dish"]').click();
+  /* ---------------- карточка продукта ---------------- */
+  function renderProduct(product) {
+    state.product = product;
+    state.grams = 100;
+
+    $('product-card').hidden = false;
+    $('product-name').textContent = product.name || 'Без названия';
+    $('product-brand').textContent = product.brand || 'Open Food Facts';
+    $('p-kcal').textContent = fmt(product.kcal);
+    $('p-protein').textContent = fmt(product.protein);
+    $('p-fat').textContent = fmt(product.fat);
+    $('p-carbs').textContent = fmt(product.carbs);
+    $('portion-grams').value = '100';
+    $('product-expiry').value = product.expiry || '';
+
+    renderExpiry();
+    renderPortion();
+    renderTargetDishes();
+    $('product-card').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
 
-  function ingredientTotals(ingredient) {
-    return {
-      kcal: calc(ingredient.kcal, ingredient.grams),
-      protein: calc(ingredient.protein, ingredient.grams),
-      fat: calc(ingredient.fat, ingredient.grams),
-      carbs: calc(ingredient.carbs, ingredient.grams)
-    };
+  function renderPortion() {
+    const p = state.product;
+    if (!p) return;
+    const g = state.grams;
+    $('portion-total').textContent =
+      `На ${g} г: ${fmt(calc(p.kcal, g))} ккал · Б ${fmt(calc(p.protein, g))} · Ж ${fmt(calc(p.fat, g))} · У ${fmt(calc(p.carbs, g))}`;
   }
 
-  function sumIngredients() {
-    return state.ingredients.reduce((sum, item) => {
-      const t = ingredientTotals(item);
-      ['kcal', 'protein', 'fat', 'carbs'].forEach((key) => {
-        if (t[key] == null) sum[key] = null;
-        else if (sum[key] != null) sum[key] += t[key];
-      });
-      sum.grams += item.grams;
-      return sum;
-    }, { kcal: 0, protein: 0, fat: 0, carbs: 0, grams: 0 });
-  }
+  function renderExpiry() {
+    const badge = $('expiry-badge');
+    const value = $('product-expiry').value;
+    if (!value) { badge.hidden = true; return; }
 
-  function renderIngredients() {
-    const empty = $('dish-empty');
-    const card = empty && empty.closest('.card');
-    if (!card) return;
-    card.querySelectorAll('.ingredient-row,.dish-summary').forEach((node) => node.remove());
-    empty.style.display = state.ingredients.length ? 'none' : '';
-    state.ingredients.forEach((item, index) => {
-      const totals = ingredientTotals(item);
-      const row = document.createElement('div');
-      row.className = 'ingredient-row';
-      row.style.cssText = 'display:flex;align-items:center;gap:8px;padding:12px 0;border-top:1px solid var(--border)';
-      row.innerHTML = `<div style="flex:1"><b>${escapeHtml(item.name)}</b><div class="hint">${item.grams} г · ${fmt(totals.kcal)} ккал · Б ${fmt(totals.protein)} · Ж ${fmt(totals.fat)} · У ${fmt(totals.carbs)}</div></div><button class="btn" type="button" data-remove="${index}" aria-label="Удалить ингредиент">Удалить</button>`;
-      card.appendChild(row);
-    });
-    card.querySelectorAll('[data-remove]').forEach((button) => button.addEventListener('click', () => {
-      state.ingredients.splice(Number(button.dataset.remove), 1);
-      renderIngredients();
-    }));
-    const total = sumIngredients();
-    const summary = document.createElement('div');
-    summary.className = 'dish-summary';
-    summary.style.cssText = 'border-top:1px solid var(--border);padding-top:12px;margin-top:8px';
-    summary.innerHTML = `<b>Итого блюда</b><div class="hint">${total.grams} г · ${fmt(total.kcal)} ккал · Б ${fmt(total.protein)} г · Ж ${fmt(total.fat)} г · У ${fmt(total.carbs)} г</div>`;
-    card.appendChild(summary);
-    const cook = $('btn-cook');
-    if (cook) {
-      cook.disabled = !state.ingredients.length;
-      cook.style.opacity = state.ingredients.length ? '1' : '.5';
+    const date = new Date(value + 'T00:00:00');
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const days = Math.round((date - today) / 86400000);
+
+    badge.hidden = false;
+    badge.className = 'badge';
+    if (days < 0) {
+      badge.classList.add('is-danger');
+      badge.textContent = `Просрочен ${Math.abs(days)} дн.`;
+    } else if (days <= 3) {
+      badge.classList.add('is-warn');
+      badge.textContent = days === 0 ? 'Истекает сегодня' : `Осталось ${days} дн.`;
+    } else {
+      badge.classList.add('is-ok');
+      badge.textContent = `Годен до ${date.toLocaleDateString('ru-RU')}`;
     }
   }
 
-  function escapeHtml(value) {
-    return String(value).replace(/[&<>'"]/g, (char) => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', "'":'&#39;', '"':'&quot;' }[char]));
-  }
-
-  let codeReader = null;
-  $('btn-scan')?.addEventListener('click', async () => {
-    const button = $('btn-scan');
-    if (!window.ZXing || !window.ZXing.BrowserMultiFormatReader) {
-      showError('Сканер не загрузился. Введите штрихкод вручную.');
+  function addCurrentToDish() {
+    if (!state.product) {
+      toast('Сначала найдите продукт.');
       return;
     }
-    if (!document.getElementById('camera-video')) {
-      const video = document.createElement('video');
-      video.id = 'camera-video';
-      video.setAttribute('playsinline', '');
-      video.style.cssText = 'width:100%;margin-top:12px;border-radius:14px;background:#111;max-height:260px;object-fit:cover';
-      $('view-scan').insertBefore(video, $('view-scan').firstElementChild.nextElementSibling);
+    const targetId = $('target-dish').value;
+    let dish;
+    if (targetId) {
+      dish = state.dishes.find((d) => d.id === targetId);
+      state.activeDishId = targetId;
+    } else {
+      dish = newDish();
     }
-    const video = $('camera-video');
-    button.disabled = true;
-    button.textContent = 'Наводите камеру…';
-    try {
-      if (!window.isSecureContext) throw new Error('Камера требует HTTPS или localhost.');
-      codeReader = new ZXing.BrowserMultiFormatReader();
-      await codeReader.decodeFromVideoDevice(undefined, video, (result) => {
-        if (!result) return;
-        const text = result.getText();
-        codeReader?.reset();
-        $('barcode').value = text;
-        button.disabled = false;
-        button.textContent = 'Сканировать';
-        $('btn-lookup')?.click();
-      });
-    } catch (error) {
-      codeReader?.reset();
-      button.disabled = false;
-      button.textContent = 'Сканировать';
-      showError(error.message || 'Камера недоступна. Разрешите доступ к камере или введите штрихкод вручную.');
-    }
-  });
+    if (!dish) dish = newDish();
 
-  $('btn-lookup')?.addEventListener('click', async () => {
-    showError('');
-    const button = $('btn-lookup');
-    button.disabled = true;
-    button.textContent = 'Ищу…';
-    try {
-      renderProduct(await lookup($('barcode').value.replace(/\D/g, '')));
-    } catch (error) {
-      showError(error.message || 'Не удалось найти продукт.');
-    } finally {
-      button.disabled = false;
-      button.textContent = 'Найти';
-    }
-  });
+    dish.ingredients.push({
+      id: uid(),
+      name: state.product.name,
+      grams: state.grams,
+      kcal: state.product.kcal,
+      protein: state.product.protein,
+      fat: state.product.fat,
+      carbs: state.product.carbs,
+      expiry: $('product-expiry').value || '',
+      code: state.product.code || ''
+    });
 
-  $('barcode')?.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter') $('btn-lookup')?.click();
-  });
+    save();
+    renderDishes();
+    toast(`«${state.product.name}» добавлен в «${dish.name}»`);
+    switchView('dish');
+  }
 
-  $('btn-cook')?.addEventListener('click', () => {
-    const total = sumIngredients();
-    const button = $('btn-cook');
-    button.textContent = `Блюдо готово: ${fmt(total.kcal)} ккал · Б ${fmt(total.protein)} · Ж ${fmt(total.fat)} · У ${fmt(total.carbs)}`;
-    button.disabled = true;
+  /* ---------------- приготовление ---------------- */
+  function cookDish() {
+    const dish = activeDish();
+    if (!dish || !dish.ingredients.length) return;
+    if (cookDish._busy) return;
+    cookDish._busy = true;
+
+    const total = dishTotals(dish);
+    $('cook-overlay').hidden = false;
+    $('cook-text').textContent = 'Готовим блюдо…';
+
     setTimeout(() => {
-      button.textContent = 'Приготовить блюдо';
-      button.disabled = false;
-    }, 2500);
-  });
+      $('cook-text').textContent = 'Блюдо готово';
+
+      const now = new Date();
+      state.diary.push({
+        id: uid(),
+        name: dish.name || 'Без названия',
+        dateKey: todayKey(),
+        dateLabel: now.toLocaleDateString('ru-RU', { day: '2-digit', month: 'long', year: 'numeric' }),
+        createdAt: Date.now(),
+        kcal: total.kcal,
+        protein: total.protein,
+        fat: total.fat,
+        carbs: total.carbs,
+        grams: total.grams,
+        rating: 0,
+        ingredients: dish.ingredients.map((i) => ({ name: i.name, grams: i.grams }))
+      });
+
+      dish.ingredients = [];
+      save();
+      renderDishes();
+      renderDiary();
+
+      setTimeout(() => {
+        $('cook-overlay').hidden = true;
+        cookDish._busy = false;
+        switchView('diary');
+        toast(`«${dish.name}» записано в дневник`);
+      }, 700);
+    }, 1100);
+  }
+
+  /* ---------------- навигация ---------------- */
+  const TITLES = { scan: 'Сканер', dish: 'Блюда', diary: 'Дневник' };
+
+  function switchView(name) {
+    if (name !== 'scan' && scanning) stopScanner();
+    ['scan', 'dish', 'diary'].forEach((v) => {
+      $(`view-${v}`).hidden = v !== name;
+    });
+    document.querySelectorAll('.tab').forEach((tab) => {
+      tab.setAttribute('aria-selected', String(tab.dataset.view === name));
+    });
+    $('view-title').textContent = TITLES[name] || 'КБЖУ';
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  /* ---------------- события ---------------- */
+  function bind() {
+    document.querySelectorAll('.tab').forEach((tab) => {
+      tab.addEventListener('click', () => switchView(tab.dataset.view));
+    });
+
+    $('btn-scan').addEventListener('click', startScanner);
+    $('btn-stop').addEventListener('click', () => { stopScanner(); toast('Сканирование остановлено'); });
+    $('btn-torch').addEventListener('click', toggleTorch);
+    $('btn-lookup').addEventListener('click', () => lookup($('barcode').value));
+    $('barcode').addEventListener('keydown', (e) => { if (e.key === 'Enter') lookup($('barcode').value); });
+
+    $('grams-minus').addEventListener('click', () => setGrams(state.grams - 10));
+    $('grams-plus').addEventListener('click', () => setGrams(state.grams + 10));
+    $('portion-grams').addEventListener('input', () => setGrams(num($('portion-grams').value) || 1, false));
+    document.querySelectorAll('[data-grams]').forEach((chip) => {
+      chip.addEventListener('click', () => setGrams(Number(chip.dataset.grams)));
+    });
+
+    $('product-expiry').addEventListener('change', renderExpiry);
+    $('btn-add-dish').addEventListener('click', addCurrentToDish);
+
+    $('manual-product-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const data = new FormData(e.target);
+      renderProduct({
+        name: String(data.get('name') || 'Продукт').trim(),
+        brand: 'Введено вручную',
+        code: '',
+        expiry: '',
+        kcal: num(data.get('kcal')),
+        protein: num(data.get('protein')),
+        fat: num(data.get('fat')),
+        carbs: num(data.get('carbs'))
+      });
+      e.target.hidden = true;
+      showError('');
+    });
+
+    $('btn-new-dish').addEventListener('click', () => newDish());
+    $('dish-name').addEventListener('input', () => {
+      const dish = activeDish();
+      if (!dish) return;
+      dish.name = $('dish-name').value;
+      save();
+      const tab = document.querySelector(`.dish-tab[data-dish="${dish.id}"]`);
+      if (tab) tab.textContent = dish.name || 'Без названия';
+      renderTargetDishes();
+    });
+
+    $('btn-cook').addEventListener('click', cookDish);
+    $('btn-delete-dish').addEventListener('click', () => {
+      const dish = activeDish();
+      if (!dish) return;
+      if (!confirm(`Удалить «${dish.name}»?`)) return;
+      state.dishes = state.dishes.filter((d) => d.id !== dish.id);
+      state.activeDishId = state.dishes[0]?.id || null;
+      save();
+      renderDishes();
+      toast('Блюдо удалено');
+    });
+
+    $('goal-input').addEventListener('input', () => {
+      state.goal = Math.max(0, num($('goal-input').value) || 0);
+      save();
+      renderDiary();
+    });
+
+    $('btn-theme').addEventListener('click', () => {
+      const order = ['auto', 'light', 'dark'];
+      const current = document.documentElement.dataset.theme || 'auto';
+      const next = order[(order.indexOf(current) + 1) % order.length];
+      document.documentElement.dataset.theme = next;
+      $('btn-theme').textContent = next === 'light' ? '☀' : next === 'dark' ? '☾' : '◐';
+      save();
+    });
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden && scanning) stopScanner();
+    });
+  }
+
+  function setGrams(value, syncInput = true) {
+    state.grams = Math.max(1, Math.round(value));
+    if (syncInput) $('portion-grams').value = state.grams;
+    renderPortion();
+  }
+
+  /* ---------------- старт ---------------- */
+  function init() {
+    load();
+    bind();
+    const theme = document.documentElement.dataset.theme || 'auto';
+    $('btn-theme').textContent = theme === 'light' ? '☀' : theme === 'dark' ? '☾' : '◐';
+    if (!state.dishes.length) newDish('Блюдо 1');
+    renderDishes();
+    renderDiary();
+    switchView('scan');
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
 })();
