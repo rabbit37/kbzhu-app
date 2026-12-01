@@ -1,0 +1,14 @@
+{
+  "name": "КБЖУ — сканер продуктов",
+  "short_name": "КБЖУ",
+  "lang": "ru",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#F3F5F4",
+  "theme_color": "#17694A",
+  "orientation": "portrait",
+  "icons": [
+    { "src": "icons/icon-180.png", "sizes": "180x180", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
