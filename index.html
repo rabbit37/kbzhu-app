@@ -2,8 +2,9 @@
 <html lang="ru" data-theme="auto">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#126B4A">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, shrink-to-fit=no">
+<meta name="theme-color" content="#F4F5F8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#16161A" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="КБЖУ">
@@ -62,9 +63,9 @@
 
         <div class="macros">
           <div class="nutri is-kcal"><b id="p-kcal">—</b><span>ккал</span></div>
-          <div class="nutri is-protein"><b id="p-protein">—</b><span>белки</span></div>
-          <div class="nutri is-fat"><b id="p-fat">—</b><span>жиры</span></div>
-          <div class="nutri is-carbs"><b id="p-carbs">—</b><span>углев.</span></div>
+          <div class="nutri"><b id="p-protein">—</b><span>белки</span></div>
+          <div class="nutri"><b id="p-fat">—</b><span>жиры</span></div>
+          <div class="nutri"><b id="p-carbs">—</b><span>углев.</span></div>
         </div>
         <p class="hint">Значения на 100 г</p>
 
@@ -134,12 +135,12 @@
         <div class="row spread">
           <div>
             <p class="label" style="margin:0">Съедено сегодня</p>
-            <div id="diary-today" style="font-size:26px;font-weight:700;font-variant-numeric:tabular-nums">0 ккал</div>
+            <div id="diary-today">0 <span>ккал</span></div>
           </div>
-          <div style="text-align:right">
+          <div class="goal-box">
             <p class="label" style="margin:0">Цель</p>
-            <input class="input" id="goal-input" type="number" inputmode="numeric" min="0" step="50"
-                   value="2000" style="width:110px;text-align:right;min-height:42px">
+            <input class="input goal-input" id="goal-input" type="number" inputmode="numeric" min="0" step="50"
+                   value="2000">
           </div>
         </div>
         <div class="progress"><div class="progress__bar" id="goal-bar" style="width:0%"></div></div>

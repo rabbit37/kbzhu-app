@@ -145,11 +145,16 @@
 
     dish.ingredients.forEach((item, index) => {
       const t = ingredientTotals(item);
+      const exp = expiryInfo(item.expiry);
+      const expTag = exp && exp.days <= 3
+        ? ` <span class="badge badge--mini ${exp.cls}">${exp.text}</span>`
+        : '';
       const row = document.createElement('div');
       row.className = 'ingredient';
+      row.style.setProperty('--i', String(index));
       row.innerHTML = `
         <div class="ingredient__body">
-          <div class="ingredient__name">${esc(item.name)}</div>
+          <div class="ingredient__name">${esc(item.name)}${expTag}</div>
           <div class="ingredient__meta">${item.grams} г · ${fmt(t.kcal)} ккал · Б ${fmt(t.protein)} · Ж ${fmt(t.fat)} · У ${fmt(t.carbs)}</div>
         </div>
         <div class="ingredient__actions">
@@ -189,17 +194,20 @@
     editor.className = 'inline-edit';
     editor.innerHTML = `
       <input class="input" type="text" value="${esc(item.name)}" aria-label="Название" data-field="name">
-      <input class="input" type="number" min="1" step="1" value="${item.grams}" aria-label="Вес" data-field="grams" style="max-width:92px">
+      <input class="input" type="number" min="1" step="1" value="${item.grams}" aria-label="Вес" data-field="grams" style="flex:0 1 92px">
+      <input class="input" type="date" value="${esc(item.expiry || '')}" aria-label="Срок годности" data-field="expiry" style="flex:0 1 148px">
       <button class="btn btn-secondary" type="button" style="min-height:44px;padding:0 12px">ОК</button>`;
     row.replaceWith(editor);
 
     const nameField = editor.querySelector('[data-field="name"]');
     const gramsField = editor.querySelector('[data-field="grams"]');
+    const expiryField = editor.querySelector('[data-field="expiry"]');
     const apply = () => {
       const name = nameField.value.trim();
       const grams = Math.max(1, Math.round(num(gramsField.value) || 1));
       if (name) item.name = name;
       item.grams = grams;
+      item.expiry = expiryField.value || '';
       save();
       renderDishes();
     };
@@ -242,9 +250,10 @@
     const entries = [...state.diary].sort((a, b) => b.createdAt - a.createdAt);
     $('diary-empty').hidden = entries.length > 0;
 
-    entries.forEach((entry) => {
+    entries.forEach((entry, index) => {
       const row = document.createElement('div');
       row.className = 'diary-item';
+      row.style.setProperty('--i', String(Math.min(index, 8)));
       row.innerHTML = `
         <div class="diary-head">
           <div class="diary-name">${esc(entry.name)}</div>
@@ -254,7 +263,11 @@
         ${Array.isArray(entry.ingredients) && entry.ingredients.length
           ? `<details class="diary-details"><summary>Состав (${entry.ingredients.length})</summary>
                <ul class="diary-ingredients">${entry.ingredients
-                 .map((i) => `<li>${esc(i.name)} — ${round(i.grams)} г</li>`)
+                 .map((i) => {
+                   const exp = expiryInfo(i.expiry);
+                   const tag = exp ? ` <span class="badge badge--mini ${exp.cls}">${exp.text}</span>` : '';
+                   return `<li>${esc(i.name)} — ${round(i.grams)} г${tag}</li>`;
+                 })
                  .join('')}</ul>
              </details>`
           : ''}
@@ -281,7 +294,7 @@
       .filter((e) => e.dateKey === today)
       .reduce((s, e) => s + (e.kcal || 0), 0);
 
-    $('diary-today').textContent = `${round(sumToday)} ккал`;
+    $('diary-today').innerHTML = `${round(sumToday)} <span>ккал</span>`;
     const goal = state.goal || 0;
     const pct = goal > 0 ? Math.min(100, (sumToday / goal) * 100) : 0;
     $('goal-bar').style.width = `${pct}%`;
@@ -411,17 +424,26 @@
       return;
     }
 
-    // QR со ссылкой на товар: ищем числовой код внутри
-    const digits = clean.match(/\d{8,14}/);
-    if (digits) {
-      $('barcode').value = digits[0];
+    // QR со ссылкой на продукт Open Food Facts — берём код из адреса
+    const offMatch = clean.match(/openfoodfacts\.org\/(?:product|api\/v2\/product)\/(\d{8,14})/i);
+    if (offMatch) {
+      $('barcode').value = offMatch[1];
       toast('Из QR взят код товара');
-      lookup(digits[0]);
+      lookup(offMatch[1]);
+      return;
+    }
+
+    // QR с числовым кодом товара в тексте (например «Штрихкод: 4600123456789»)
+    const digits = clean.match(/(?:^|\D)(\d{8,14})(?:\D|$)/);
+    if (digits && !/^https?:\/\//i.test(clean)) {
+      $('barcode').value = digits[1];
+      toast('Из QR взят код товара');
+      lookup(digits[1]);
       return;
     }
 
     if (/^https?:\/\//i.test(clean)) {
-      toast('Это QR-ссылка, а не код продукта. Введите штрихкод вручную.');
+      toast('Это обычная QR-ссылка, а не код продукта. Отсканируйте штрихкод на упаковке.');
       return;
     }
 
@@ -467,6 +489,13 @@
         `https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(clean)}.json` +
         '?fields=product_name,product_name_ru,brands,nutriments,expiration_date'
       );
+      // Open Food Facts отдаёт 404, когда продукта просто нет в базе —
+      // это не сбой сервера, поэтому показываем «не найден», а не «база недоступна».
+      if (res.status === 404) {
+        showError('Продукт не найден в базе. Введите КБЖУ вручную.');
+        $('manual-product-form').hidden = false;
+        return;
+      }
       if (!res.ok) throw new Error(`База недоступна (${res.status}). Попробуйте позже.`);
       const data = await res.json();
 
@@ -529,28 +558,40 @@
       `На ${g} г: ${fmt(calc(p.kcal, g))} ккал · Б ${fmt(calc(p.protein, g))} · Ж ${fmt(calc(p.fat, g))} · У ${fmt(calc(p.carbs, g))}`;
   }
 
-  function renderExpiry() {
-    const badge = $('expiry-badge');
-    const value = $('product-expiry').value;
-    if (!value) { badge.hidden = true; return; }
+  /* Правильное склонение: 1 день, 2 дня, 5 дней */
+  function daysWord(n) {
+    const abs = Math.abs(n) % 100;
+    const last = abs % 10;
+    if (abs > 10 && abs < 20) return 'дней';
+    if (last === 1) return 'день';
+    if (last >= 2 && last <= 4) return 'дня';
+    return 'дней';
+  }
 
+  /* Остаток срока годности. Считаем от локальной полуночи,
+     чтобы не съезжать на день из-за часового пояса. */
+  function expiryInfo(value) {
+    if (!value) return null;
     const date = new Date(value + 'T00:00:00');
+    if (Number.isNaN(date.getTime())) return null;
+
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     const days = Math.round((date - today) / 86400000);
 
+    if (days < 0) return { cls: 'is-danger', days, text: `Просрочен ${Math.abs(days)} ${daysWord(days)}` };
+    if (days === 0) return { cls: 'is-warn', days, text: 'Истекает сегодня' };
+    if (days <= 3) return { cls: 'is-warn', days, text: `Осталось ${days} ${daysWord(days)}` };
+    return { cls: 'is-ok', days, text: `Годен до ${date.toLocaleDateString('ru-RU')}` };
+  }
+
+  function renderExpiry() {
+    const badge = $('expiry-badge');
+    const info = expiryInfo($('product-expiry').value);
+    if (!info) { badge.hidden = true; return; }
     badge.hidden = false;
-    badge.className = 'badge';
-    if (days < 0) {
-      badge.classList.add('is-danger');
-      badge.textContent = `Просрочен ${Math.abs(days)} дн.`;
-    } else if (days <= 3) {
-      badge.classList.add('is-warn');
-      badge.textContent = days === 0 ? 'Истекает сегодня' : `Осталось ${days} дн.`;
-    } else {
-      badge.classList.add('is-ok');
-      badge.textContent = `Годен до ${date.toLocaleDateString('ru-RU')}`;
-    }
+    badge.className = `badge ${info.cls}`;
+    badge.textContent = info.text;
   }
 
   function addCurrentToDish() {
@@ -613,7 +654,7 @@
         carbs: total.carbs,
         grams: total.grams,
         rating: 0,
-        ingredients: dish.ingredients.map((i) => ({ name: i.name, grams: i.grams }))
+        ingredients: dish.ingredients.map((i) => ({ name: i.name, grams: i.grams, expiry: i.expiry || '' }))
       });
 
       dish.ingredients = [];
@@ -626,8 +667,8 @@
         cookDish._busy = false;
         switchView('diary');
         toast(`«${dish.name}» записано в дневник`);
-      }, 700);
-    }, 1100);
+      }, 500);
+    }, 950);
   }
 
   /* ---------------- навигация ---------------- */
