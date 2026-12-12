@@ -40,7 +40,6 @@ function ProductRow({ r, i, fav, onPick, onFav, right }: {
       </button>
       <button
         className={'star' + (fav ? ' is-on' : '')}
-        style={{ width: 40, height: 40, flex: '0 0 auto' }}
         aria-label={fav ? 'Убрать из избранного' : 'В избранное'}
         aria-pressed={fav}
         onClick={onFav}

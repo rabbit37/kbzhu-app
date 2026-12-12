@@ -54,7 +54,12 @@
   --dur: 260ms;
 
   --tabbar-h: 64px;
-  --side: 16px;
+  /* поля и отступы растут от узкого iPhone 13 Pro к широкому 16 Pro Max:
+     16–22 px по бокам, 16–22 px внутри карточек, ничего не липнет к кромке */
+  --side: clamp(16px, 4.4vw, 22px);
+  --pad-card: clamp(16px, 4.8vw, 22px);
+  --gap-stack: clamp(12px, 3.6vw, 16px);
+  --tap: clamp(40px, 10.6vw, 46px);
   --glow-1: transparent;
   --glow-2: transparent;
 }
@@ -369,18 +374,18 @@ button { cursor: pointer; }
   align-items: flex-end;
   justify-content: space-between;
   gap: 10px;
-  padding: 8px var(--side) 10px;
-  /* тот же тон, что у фона: шапка не «белая полоса» над розовым */
-  background: color-mix(in oklab, var(--bg) 74%, transparent);
-  backdrop-filter: blur(20px) saturate(160%);
-  -webkit-backdrop-filter: blur(20px) saturate(160%);
-  -webkit-mask-image: linear-gradient(to bottom, #000 62%, rgba(0, 0, 0, .72) 86%, transparent 100%);
-  mask-image: linear-gradient(to bottom, #000 62%, rgba(0, 0, 0, .72) 86%, transparent 100%);
+  padding: 8px var(--side) 12px;
+  /* тот же тон, что у фона: шапка не «белая полоса» над розовым.
+     Плотная заливка + hairline: при скролле край читается как шапка, а не как обрубок */
+  background: color-mix(in oklab, var(--bg) 94%, transparent);
+  backdrop-filter: blur(26px) saturate(155%);
+  -webkit-backdrop-filter: blur(26px) saturate(155%);
+  box-shadow: inset 0 -1px 0 color-mix(in oklab, var(--brd) 75%, transparent);
 }
 
 .topbar__title {
   margin: 0;
-  font-size: 28px;
+  font-size: clamp(26px, 7.4vw, 33px);
   font-weight: 800;
   letter-spacing: -.035em;
   line-height: 1.1;
@@ -388,7 +393,7 @@ button { cursor: pointer; }
 
 .topbar__sub {
   margin: 3px 0 0;
-  font-size: 12.5px;
+  font-size: clamp(12px, 3.1vw, 13px);
   font-weight: 500;
   color: var(--ink-2);
 }
@@ -397,7 +402,7 @@ button { cursor: pointer; }
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--gap-stack);
   /* степперы и кнопки держим в 44 px по высоте — это палец, а не мышь */
   padding: 6px var(--side) calc(var(--tabbar-h) + 30px + env(safe-area-inset-bottom));
   animation: view-in .34s var(--ease) both;
@@ -447,7 +452,7 @@ button { cursor: pointer; }
   background: linear-gradient(165deg, rgba(255, 255, 255, .20) 0%, rgba(255, 255, 255, .05) 26%, transparent 58%);
 }
 
-.card { padding: 16px; }
+.card { padding: var(--pad-card); }
 .stack { display: flex; flex-direction: column; gap: 12px; }
 .row { display: flex; align-items: center; gap: 10px; }
 .grow { flex: 1; min-width: 0; }
@@ -455,7 +460,7 @@ button { cursor: pointer; }
 
 .h2 {
   margin: 0;
-  font-size: 17px;
+  font-size: clamp(16.5px, 4.3vw, 18.5px);
   font-weight: 700;
   letter-spacing: -.02em;
 }
@@ -478,12 +483,13 @@ button { cursor: pointer; }
   justify-content: center;
   gap: 8px;
   min-height: 52px;
-  padding: 0 20px;
+  padding: 0 clamp(12px, 3.6vw, 20px);
   border: 0;
   border-radius: var(--r-md);
-  font-size: 16px;
+  font-size: clamp(15px, 3.9vw, 16px);
   font-weight: 700;
   letter-spacing: -.01em;
+  white-space: nowrap;
   background: var(--accent);
   color: var(--on-accent);
   box-shadow: 0 8px 22px -6px var(--accent-shadow), inset 0 1px 0 rgba(255, 255, 255, .22);
@@ -664,12 +670,13 @@ textarea.input { padding: 12px 14px; min-height: 92px; resize: vertical; line-he
 }
 .item-row:last-child { border-bottom: 0; }
 .item-row > .item { flex: 1; min-width: 0; border-bottom: 0; animation: none; }
+.item-row > .star { width: var(--tap); height: var(--tap); flex: 0 0 auto; }
 
 .item {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 12px 0;
+  padding: clamp(12px, 3.5vw, 15px) 0;
   border-bottom: 1px solid var(--brd);
   animation: rise .32s var(--ease) both;
   animation-delay: calc(var(--i, 0) * 24ms);
@@ -682,7 +689,7 @@ textarea.input { padding: 12px 14px; min-height: 92px; resize: vertical; line-he
 }
 
 .item__name {
-  font-size: 15px;
+  font-size: clamp(15px, 3.95vw, 16.5px);
   font-weight: 650;
   letter-spacing: -.01em;
   overflow: hidden;
@@ -691,7 +698,7 @@ textarea.input { padding: 12px 14px; min-height: 92px; resize: vertical; line-he
 }
 .item__meta {
   margin-top: 2px;
-  font-size: 12px;
+  font-size: clamp(12px, 3.05vw, 13px);
   font-weight: 500;
   color: var(--ink-2);
   font-variant-numeric: tabular-nums;
