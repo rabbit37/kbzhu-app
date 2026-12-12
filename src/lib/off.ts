@@ -6,7 +6,7 @@ type OffProduct = {
   code?: string
   product_name?: string
   product_name_ru?: string
-  brands?: string
+  brands?: string | string[]
   nutriments?: Record<string, number | string | undefined>
 }
 
@@ -18,14 +18,19 @@ const num = (v: unknown) => {
 /** OFF отдаёт значения на 100 г в *_100g, иногда только в _serving */
 function toIngredient(p: OffProduct, kind: 'search' | 'barcode'): Ingredient | null {
   const n = p.nutriments ?? {}
-  const kcal = num(n['energy-kcal_100g']) ?? num(n['energy-kcal_serving'])
+  const kj = num(n['energy-kj_100g']) ?? num(n['energy-kj_serving'])
+  const kcal =
+    num(n['energy-kcal_100g']) ??
+    num(n['energy-kcal_serving']) ??
+    (kj !== undefined ? kj / 4.184 : undefined)
   if (kcal === undefined) return null
   const name = (p.product_name_ru || p.product_name || '').trim()
   if (!name) return null
+  const brand = Array.isArray(p.brands) ? p.brands[0] : p.brands?.split(',')[0]
   return {
     id: 'off:' + (p.code || Math.random().toString(36).slice(2)),
     name,
-    brand: p.brands?.split(',')[0]?.trim() || undefined,
+    brand: brand?.replace(/^[a-z]{2}:/, '').trim() || undefined,
     barcode: p.code || undefined,
     source: 'off',
     unverified: true, // краудсорсинг: пользователь обязан подтвердить
@@ -41,7 +46,7 @@ function toIngredient(p: OffProduct, kind: 'search' | 'barcode'): Ingredient | n
   }
 }
 
-const TIMEOUT = 7000
+const TIMEOUT = 8000
 
 async function getJson(url: string) {
   const ctrl = new AbortController()
@@ -57,26 +62,45 @@ async function getJson(url: string) {
   }
 }
 
-/** Несколько вариантов по названию — пользователь выбирает сам */
+/**
+ * Новый поисковый API. Старый cgi/search.pl отдаёт 503 с 2025 года.
+ * Несколько вариантов — пользователь выбирает сам.
+ */
 export async function searchOff(q: string, signal?: AbortSignal): Promise<Ingredient[]> {
   if (!q.trim()) return []
   void signal
   const url =
-    'https://world.openfoodfacts.org/cgi/search.pl?search_simple=1&action=process&json=1' +
-    `&page_size=12&fields=${FIELDS}&search_terms=${encodeURIComponent(q.trim())}`
+    'https://search.openfoodfacts.org/search' +
+    `?q=${encodeURIComponent(q.trim())}&page_size=24&fields=${FIELDS}`
   const data = await getJson(url)
-  const products: OffProduct[] = data?.products ?? []
-  return products.map((p) => toIngredient(p, 'search')).filter((x): x is Ingredient => !!x)
+  const hits: OffProduct[] = data?.hits ?? []
+  const seen = new Set<string>()
+  return hits
+    .map((p) => toIngredient(p, 'search'))
+    .filter((x): x is Ingredient => !!x)
+    // пустые карточки (0 ккал и все макросы 0) — мусор краудсорсинга
+    .filter((x) => !(x.kcal === 0 && x.protein === 0 && x.fat === 0 && x.carbs === 0))
+    .filter((x) => (seen.has(x.name.toLowerCase()) ? false : (seen.add(x.name.toLowerCase()), true)))
 }
 
-/** По штрихкоду — тоже может быть несколько записей, поэтому массив */
+/** По штрихкоду. Основной путь — v2/product, затем поисковый API по коду:
+ *  у части товаров карточка не отдаётся напрямую, но находится в индексе. */
 export async function lookupBarcode(code: string): Promise<Ingredient[]> {
   const url = `https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json?fields=${FIELDS}`
   const data = await getJson(url)
   const p: OffProduct | undefined = data?.product
-  if (!p) return []
-  const one = toIngredient({ ...p, code: p.code ?? code }, 'barcode')
-  return one ? [one] : []
+  if (p) {
+    const one = toIngredient({ ...p, code: p.code ?? code }, 'barcode')
+    if (one) return [one]
+  }
+  const hits = await getJson(
+    `https://search.openfoodfacts.org/search?q=${encodeURIComponent(code)}&page_size=5&fields=${FIELDS}`,
+  )
+  const list: OffProduct[] = hits?.hits ?? []
+  return list
+    .filter((h) => h.code === code)
+    .map((h) => toIngredient(h, 'barcode'))
+    .filter((x): x is Ingredient => !!x)
 }
 
 export const offLink = (code?: string) =>

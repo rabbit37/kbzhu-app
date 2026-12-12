@@ -4,7 +4,7 @@ import { dishTotals, dishWeight, numText, parseNum, per100, roundAll, type Dish 
 import { Empty, Icon, Sheet, Stars, Totals } from '../ui'
 import type { ToastApi } from '../App'
 
-export default function RecipesView(p: { toast: ToastApi }) {
+export default function RecipesView(p: { toast: ToastApi; onOpenSettings: () => void }) {
   const { recipes, byId, updateRecipe, saveRecipe, removeRecipe } = useStore()
   const [q, setQ] = useState('')
   const [sort, setSort] = useState<'new' | 'rating'>('new')
@@ -23,10 +23,13 @@ export default function RecipesView(p: { toast: ToastApi }) {
   return (
     <>
       <header className="topbar">
-        <div>
+        <div className="grow">
           <h1 className="topbar__title">Рецепты</h1>
           <p className="topbar__sub">{recipes.length} сохранено</p>
         </div>
+        <button className="icon-btn" onClick={p.onOpenSettings} aria-label="Внешний вид">
+          <Icon.gear />
+        </button>
       </header>
 
       <div className="view" style={{ paddingTop: 0 }}>

@@ -7,9 +7,13 @@ import { Icon, Sheet, Stepper, Totals } from '../ui'
 import type { ToastApi } from '../App'
 import { scale } from '../lib/calc'
 
-type Props = { toast: ToastApi; onAddToDish: (ing: Ingredient, grams: number) => void }
+type Props = {
+  toast: ToastApi
+  onAddToDish: (ing: Ingredient, grams: number) => void
+  onOpenSettings: () => void
+}
 
-export default function IngredientsView({ toast, onAddToDish }: Props) {
+export default function IngredientsView({ toast, onAddToDish, onOpenSettings }: Props) {
   const { ingredients, byId } = useStore()
   const [q, setQ] = useState('')
   const [online, setOnline] = useState<'idle' | 'loading' | 'done' | 'error'>('idle')
@@ -17,15 +21,19 @@ export default function IngredientsView({ toast, onAddToDish }: Props) {
   const [picked, setPicked] = useState<Ingredient | null>(null)
   const [scanOpen, setScanOpen] = useState(false)
   const [manualOpen, setManualOpen] = useState(false)
+  const [baseOpen, setBaseOpen] = useState(false)
 
   const mine = useMemo(() => ingredients.filter((i) => i.source !== 'base'), [ingredients])
+  const baseAll = useMemo(() => searchBase('', 200), [])
+  const searching = !!q.trim()
   const local = useMemo(() => {
+    if (!searching) return mine
     const s = q.trim().toLowerCase()
     const fromMine = mine.filter((i) => i.name.toLowerCase().includes(s))
     const seen = new Set(fromMine.map((i) => i.name.toLowerCase()))
     const fromBase = searchBase(q, 24).filter((i) => !seen.has(i.name.toLowerCase()))
     return [...fromMine, ...fromBase]
-  }, [q, mine])
+  }, [q, mine, searching])
 
   const runOff = async () => {
     if (!q.trim()) return
@@ -38,12 +46,15 @@ export default function IngredientsView({ toast, onAddToDish }: Props) {
   return (
     <div className="view">
       <header className="topbar">
-        <div>
+        <div className="grow">
           <h1 className="topbar__title">Продукты</h1>
           <p className="topbar__sub">{byId.size} позиций · {mine.length} своих</p>
         </div>
         <button className="icon-btn" onClick={() => setManualOpen(true)} aria-label="Добавить вручную">
           <Icon.plus />
+        </button>
+        <button className="icon-btn" onClick={onOpenSettings} aria-label="Внешний вид">
+          <Icon.gear />
         </button>
       </header>
 
@@ -71,10 +82,13 @@ export default function IngredientsView({ toast, onAddToDish }: Props) {
         <button
           className="btn btn--ghost btn--full"
           style={{ minHeight: 48 }}
-          onClick={() => void runOff()}
-          disabled={!q.trim() || online === 'loading'}
+          onClick={() => {
+            if (!q.trim()) { toast.push({ text: 'Сначала введите название продукта' }); return }
+            void runOff()
+          }}
+          disabled={online === 'loading'}
         >
-          {online === 'loading' ? 'Ищу…' : 'В OpenFoodFacts'}
+          {online === 'loading' ? 'Ищу…' : 'Найти онлайн'}
         </button>
       </div>
 
@@ -102,23 +116,33 @@ export default function IngredientsView({ toast, onAddToDish }: Props) {
                 <div className="grow">
                   <div className="item__name">{r.name}</div>
                   <div className="item__meta">
-                    {r.brand ? r.brand + ' · ' : ''}{Math.round(r.kcal)} ккал/100 г
+                    {r.brand ? r.brand + ' · ' : ''}
+                    {Math.round(r.kcal)} ккал · Б {r.protein} · Ж {r.fat} · У {r.carbs}
                   </div>
                 </div>
                 <span className="chip">выбрать</span>
               </button>
             ))}
           </div>
+          <button
+            className="btn btn--ghost btn--full"
+            style={{ minHeight: 46, marginTop: 10 }}
+            onClick={() => setManualOpen(true)}
+          >
+            Ничего не подошло — введу сам
+          </button>
         </section>
       )}
 
       <section className="glass card">
         <h2 className="h2" style={{ marginBottom: 8 }}>
-          {q.trim() ? 'Найдено' : 'Моя база'}
+          {searching ? 'Найдено' : 'Мои продукты'}
         </h2>
         {local.length === 0 ? (
           <p className="muted" style={{ margin: 0, fontSize: 13.5 }}>
-            Нет в офлайн-базе. Нажмите «В OpenFoodFacts» или добавьте вручную.
+            {searching
+              ? 'Нет в офлайн-базе. Нажмите «В OpenFoodFacts» или добавьте вручную.'
+              : 'Своих продуктов пока нет. Добавьте плюсом сверху или выберите из базового списка ниже.'}
           </p>
         ) : (
           <div className="list">
@@ -135,11 +159,46 @@ export default function IngredientsView({ toast, onAddToDish }: Props) {
                     {Math.round(r.kcal)} ккал · Б {r.protein} · Ж {r.fat} · У {r.carbs}
                   </div>
                 </div>
+                {r.source !== 'base' && <span className="badge badge--mine">моё</span>}
               </button>
             ))}
           </div>
         )}
       </section>
+
+      {/* база — под спойлером: без поиска она не нужна на экране */}
+      {!searching && (
+        <section className="glass card">
+          <button
+            className="row"
+            style={{ width: '100%', border: 0, background: 'transparent', color: 'inherit', padding: 0, minHeight: 32 }}
+            onClick={() => setBaseOpen((v) => !v)}
+            aria-expanded={baseOpen}
+          >
+            <h2 className="h2 grow" style={{ textAlign: 'left' }}>База продуктов · {baseAll.length}</h2>
+            <span className="chip">{baseOpen ? 'свернуть' : 'показать'}</span>
+          </button>
+          {baseOpen && (
+            <div className="list" style={{ marginTop: 8 }}>
+              {baseAll.map((r, i) => (
+                <button
+                  key={r.id}
+                  className="item"
+                  style={{ ['--i' as string]: i, border: 0, textAlign: 'left', width: '100%', background: 'transparent', color: 'inherit' }}
+                  onClick={() => setPicked(r)}
+                >
+                  <div className="grow">
+                    <div className="item__name">{r.name}</div>
+                    <div className="item__meta">
+                      {Math.round(r.kcal)} ккал · Б {r.protein} · Ж {r.fat} · У {r.carbs}
+                    </div>
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
 
       {picked && (
         <ProductSheet
@@ -162,7 +221,12 @@ export default function IngredientsView({ toast, onAddToDish }: Props) {
       {scanOpen && (
         <ScanSheet
           onClose={() => setScanOpen(false)}
-          onFound={(list) => { setScanOpen(false); if (list[0]) setPicked(list[0]) }}
+          onFound={(list) => {
+            setScanOpen(false)
+            // несколько записей — показываем список, выбор за пользователем
+            if (list.length === 1) setPicked(list[0])
+            else { setOffResults(list); setOnline('done') }
+          }}
           onManual={() => { setScanOpen(false); setManualOpen(true) }}
           toast={toast}
         />
@@ -372,30 +436,44 @@ function ScanSheet(p: {
     void (async () => {
       const { BrowserMultiFormatReader } = await import('@zxing/browser')
       if (cancelled) return
-      const reader = new BrowserMultiFormatReader()
+      const reader = new BrowserMultiFormatReader(undefined, {
+        delayBetweenScanAttempts: 120,
+        delayBetweenScanSuccess: 500,
+      })
       try {
-        const controls = await reader.decodeFromVideoDevice(undefined, video.current!, (result, _err) => {
-          if (!result || cancelled) return
-          cancelled = true
-          controls.stop()
-          stop = () => controls.stop()
-          const text = result.getText()
-          setState('searching')
-          setMsg('Ищу ' + text + '…')
-          void lookupBarcode(text).then((list) => {
-            if (list.length) p.onFound(list)
-            else {
-              setCode(text)
-              setState('error')
-              setMsg(`Товара ${text} нет в OpenFoodFacts`)
-            }
-          })
-        })
+        // environment — задняя камера; без constraints iPhone отдаёт фронтальную
+        const controls = await reader.decodeFromConstraints(
+          {
+            video: {
+              facingMode: { ideal: 'environment' },
+              width: { ideal: 1920 },
+              height: { ideal: 1080 },
+            },
+          },
+          video.current!,
+          (result) => {
+            if (!result || cancelled) return
+            cancelled = true
+            controls.stop()
+            stop = () => controls.stop()
+            const text = result.getText()
+            setState('searching')
+            setMsg('Ищу ' + text + '…')
+            void lookupBarcode(text).then((list) => {
+              if (list.length) p.onFound(list)
+              else {
+                setCode(text)
+                setState('error')
+                setMsg(`Товара ${text} нет в OpenFoodFacts. Впишите КБЖУ вручную.`)
+              }
+            })
+          },
+        )
         stop = () => controls.stop()
         if (!cancelled) setState('live')
       } catch {
         setState('error')
-        setMsg('Камера недоступна. Нужен HTTPS и разрешение.')
+        setMsg('Камера недоступна. Нужен HTTPS и разрешение в настройках Safari.')
       }
     })()
 

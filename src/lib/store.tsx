@@ -5,7 +5,17 @@ import type { Dish, Ingredient } from './calc'
 
 const KEY = 'kbzhu.v2'
 
-export type ThemeId = 'noon' | 'rose' | 'teal' | 'peach' | 'lavender'
+export type ThemeId =
+  | 'noon'
+  | 'rose'
+  | 'teal'
+  | 'peach'
+  | 'lavender'
+  | 'ocean'
+  | 'forest'
+  | 'sand'
+  | 'graphite'
+  | 'cocoa'
 export type Scheme = 'auto' | 'light' | 'dark'
 export type Settings = { theme: ThemeId; scheme: Scheme }
 

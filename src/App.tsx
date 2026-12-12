@@ -47,6 +47,7 @@ export default function App() {
       {tab === 'ingredients' && (
         <IngredientsView
           toast={toastApi}
+          onOpenSettings={() => setSettingsOpen(true)}
           onAddToDish={(ing: Ingredient, grams: number) => {
             if (!activeDish) return
             const had = activeDish.items.find((it) => it.ingredientId === ing.id)
@@ -65,7 +66,7 @@ export default function App() {
         />
       )}
       {tab === 'dish' && <DishView toast={toastApi} onOpenSettings={() => setSettingsOpen(true)} />}
-      {tab === 'recipes' && <RecipesView toast={toastApi} />}
+      {tab === 'recipes' && <RecipesView toast={toastApi} onOpenSettings={() => setSettingsOpen(true)} />}
 
       <nav className="tabbar" aria-label="Разделы">
         <div className="tabbar__inner">
@@ -90,6 +91,8 @@ export default function App() {
         <SettingsSheet
           theme={settings.theme}
           scheme={settings.scheme}
+          dark={scheme === 'dark'}
+          toast={toastApi}
           onTheme={(theme: ThemeId) => setSettings({ ...settings, theme })}
           onScheme={(s: Scheme) => setSettings({ ...settings, scheme: s })}
           onClose={() => setSettingsOpen(false)}
