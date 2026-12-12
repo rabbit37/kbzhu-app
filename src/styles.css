@@ -79,9 +79,9 @@
   --ink-3: #6E6E78;
 
   --surface: 255, 255, 255;
-  --glass: rgba(var(--surface), .52);
-  --glass-2: rgba(var(--surface), .42);
-  --glass-3: rgba(var(--surface), .72);
+  --glass: rgba(var(--surface), .38);
+  --glass-2: rgba(var(--surface), .32);
+  --glass-3: rgba(var(--surface), .66);
   --glass-sheet: rgba(var(--surface), .88);
 
   --brd: rgba(20, 24, 34, .10);
@@ -370,16 +370,12 @@ button { cursor: pointer; }
   justify-content: space-between;
   gap: 10px;
   padding: 8px var(--side) 10px;
-  /* не полоса-заливка, а стеклянный срез: контент просвечивает, низ растворяется */
-  background: linear-gradient(to bottom,
-    rgba(var(--surface), .86) 0%,
-    rgba(var(--surface), .62) 46%,
-    rgba(var(--surface), .22) 78%,
-    rgba(var(--surface), 0) 100%);
-  backdrop-filter: blur(18px) saturate(160%);
-  -webkit-backdrop-filter: blur(18px) saturate(160%);
-  -webkit-mask-image: linear-gradient(to bottom, #000 30%, #000 62%, rgba(0, 0, 0, .55) 84%, transparent 100%);
-  mask-image: linear-gradient(to bottom, #000 30%, #000 62%, rgba(0, 0, 0, .55) 84%, transparent 100%);
+  /* тот же тон, что у фона: шапка не «белая полоса» над розовым */
+  background: color-mix(in oklab, var(--bg) 74%, transparent);
+  backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  -webkit-mask-image: linear-gradient(to bottom, #000 62%, rgba(0, 0, 0, .72) 86%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 62%, rgba(0, 0, 0, .72) 86%, transparent 100%);
 }
 
 .topbar__title {
