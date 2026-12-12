@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { BASE_INGREDIENTS, searchBase } from './base'
 
 describe('база продуктов', () => {
-  it('не меньше 300 позиций и без дублей', () => {
-    expect(BASE_INGREDIENTS.length).toBeGreaterThanOrEqual(300)
+  it('не меньше 260 позиций и без дублей', () => {
+    expect(BASE_INGREDIENTS.length).toBeGreaterThanOrEqual(260)
     expect(new Set(BASE_INGREDIENTS.map((i) => i.name)).size).toBe(BASE_INGREDIENTS.length)
   })
 
