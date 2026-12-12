@@ -269,22 +269,19 @@ function ProductSheet(p: {
       title="Продукт"
       onClose={p.onClose}
       foot={
-        <div className="row" style={{ gap: 8 }}>
-          <Stepper value={grams} onChange={setGrams} step={50} unit="г" ariaLabel="Вес порции" />
-          <button
-            className="btn grow"
-            onClick={() => {
-              // id стабилен: иначе повторное добавление базового продукта плодило копии и ломало суммирование
-              const ing: Ingredient = { ...draft, unverified: false, created: Date.now() }
-              const changed = JSON.stringify(draft) !== JSON.stringify(p.ing)
-              if (exists || changed) updateIngredient(ing)
-              else if (draft.source !== 'base') addIngredient(ing)
-              p.onAdd(ing, grams, exists || changed)
-            }}
-          >
-            В блюдо
-          </button>
-        </div>
+        <button
+          className="btn btn--full"
+          onClick={() => {
+            // id стабилен: иначе повторное добавление базового продукта плодило копии и ломало суммирование
+            const ing: Ingredient = { ...draft, unverified: false, created: Date.now() }
+            const changed = JSON.stringify(draft) !== JSON.stringify(p.ing)
+            if (exists || changed) updateIngredient(ing)
+            else if (draft.source !== 'base') addIngredient(ing)
+            p.onAdd(ing, grams, exists || changed)
+          }}
+        >
+          В блюдо
+        </button>
       }
     >
       <div className="stack">
@@ -295,6 +292,12 @@ function ProductSheet(p: {
           {draft.barcode && <span className="badge">{draft.barcode}</span>}
           {draft.brand && <span className="badge">{draft.brand}</span>}
         </div>
+
+        {/* вес сверху: клавиатура открывается сразу и не закрывает поле */}
+        <label className="field">
+          <span className="label">Сколько грамм</span>
+          <Stepper value={grams} onChange={setGrams} step={50} unit="г" ariaLabel="Сколько грамм" autoFocus />
+        </label>
 
         <label className="field">
           <span className="label">Название</span>

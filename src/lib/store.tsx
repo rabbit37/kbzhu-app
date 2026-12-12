@@ -69,6 +69,7 @@ type Ctx = Omit<State, 'activeDishId'> & {
   selectDish: (id: string) => void
   newDishDraft: () => void
   removeDish: (id: string) => void
+  restoreDish: (d: Dish) => void
   saveRecipe: (d: Dish) => void
   updateRecipe: (d: Dish) => void
   removeRecipe: (id: string) => void
@@ -189,6 +190,13 @@ export function Store({ children }: { children: ReactNode }) {
             activeDishId: s.activeDishId === id ? dishes[0].id : s.activeDishId,
           }
         }),
+
+      restoreDish: (d) =>
+        setState((s) => ({
+          ...s,
+          dishes: s.dishes.some((x) => x.id === d.id) ? s.dishes : [d, ...s.dishes],
+          activeDishId: d.id,
+        })),
 
       saveRecipe: (d) => setState((s) => ({ ...s, recipes: [{ ...d, draft: false }, ...s.recipes] })),
       updateRecipe: (d) =>

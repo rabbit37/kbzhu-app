@@ -71,6 +71,7 @@ export function Stepper(p: {
   min?: number
   unit?: string
   ariaLabel?: string
+  autoFocus?: boolean
 }) {
   const { value, onChange, step = 10, min = 0, unit = 'г' } = p
   const [text, setText] = useState(numText(value))
@@ -94,7 +95,11 @@ export function Stepper(p: {
         inputMode="decimal"
         aria-label={p.ariaLabel ?? 'Вес'}
         value={text}
-        onFocus={() => setFocus(true)}
+        autoFocus={p.autoFocus}
+        onFocus={(e) => {
+          setFocus(true)
+          if (p.autoFocus) e.target.select()
+        }}
         onBlur={(e) => { setFocus(false); commit(e.target.value) }}
         onChange={(e) => {
           setText(e.target.value)
@@ -154,6 +159,10 @@ export function SwipeRow(p: { children: ReactNode; onDelete: () => void }) {
 
 /* ---------- шторка ---------- */
 export function Sheet(p: { title: string; onClose: () => void; children: ReactNode; foot?: ReactNode }) {
+  const sheet = useRef<HTMLDivElement>(null)
+  const drag = useRef<{ y: number } | null>(null)
+  const [dy, setDy] = useState(0)
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') p.onClose() }
     document.addEventListener('keydown', onKey)
@@ -162,10 +171,38 @@ export function Sheet(p: { title: string; onClose: () => void; children: ReactNo
     return () => { document.removeEventListener('keydown', onKey); document.body.style.overflow = prev }
   }, [p])
 
+  const end = () => {
+    const d = dy
+    drag.current = null
+    if (d > 96) p.onClose()
+    else setDy(0)
+  }
+
   return createPortal(
     <>
       <div className="sheet-backdrop" onClick={p.onClose} />
-      <div className="sheet" role="dialog" aria-modal="true" aria-label={p.title}>
+      <div
+        className="sheet"
+        role="dialog"
+        aria-modal="true"
+        aria-label={p.title}
+        ref={sheet}
+        style={dy ? { transform: `translateY(${dy}px)`, animation: 'none' } : undefined}
+        onPointerDown={(e) => {
+          // свайп вниз закрывает шторку; не мешаем полям и кнопкам и скроллу списка
+          if ((e.target as HTMLElement).closest('input,textarea,select,button,a')) return
+          const body = sheet.current?.querySelector('.sheet__body')
+          if (body && body.scrollTop > 0) return
+          drag.current = { y: e.clientY }
+        }}
+        onPointerMove={(e) => {
+          if (!drag.current) return
+          const d = e.clientY - drag.current.y
+          setDy(d > 0 ? d : 0)
+        }}
+        onPointerUp={end}
+        onPointerCancel={() => { drag.current = null; setDy(0) }}
+      >
         <div className="sheet__grip" />
         <div className="sheet__head">
           <h2 className="sheet__title">{p.title}</h2>

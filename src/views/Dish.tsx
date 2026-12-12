@@ -9,7 +9,7 @@ import type { ToastApi } from '../App'
 
 export default function DishView(p: { toast: ToastApi; onOpenSettings: () => void }) {
   const {
-    dishes, activeDish, activeDishId, byId, selectDish, newDishDraft, patchDish, removeDish, saveRecipe,
+    dishes, activeDish, activeDishId, byId, selectDish, newDishDraft, patchDish, removeDish, restoreDish, saveRecipe,
   } = useStore()
 
   const [mergeOpen, setMergeOpen] = useState(false)
@@ -60,16 +60,31 @@ export default function DishView(p: { toast: ToastApi; onOpenSettings: () => voi
         {/* вкладки блюд — внутри второй вкладки, как просили */}
         <div className="segmented" role="tablist" aria-label="Блюда">
           {dishes.map((d) => (
-            <button
-              key={d.id}
-              role="tab"
-              aria-pressed={d.id === activeDishId}
-              onClick={() => selectDish(d.id)}
-            >
-              {d.name || 'Без названия'}
-            </button>
+            <div key={d.id} className={'dt' + (d.id === activeDishId ? ' is-on' : '')}>
+              <button role="tab" aria-pressed={d.id === activeDishId} onClick={() => selectDish(d.id)}>
+                {d.name || 'Без названия'}
+              </button>
+              {d.id === activeDishId && dishes.length > 1 && (
+                <button
+                  className="dt__x"
+                  aria-label={`Удалить «${d.name || 'блюдо'}»`}
+                  onClick={() => {
+                    if (!confirm(`Удалить «${d.name || 'Без названия'}»?`)) return
+                    removeDish(d.id)
+                    p.toast.push({
+                      text: 'Блюдо удалено',
+                      action: { label: 'Вернуть', run: () => restoreDish(d) },
+                    })
+                  }}
+                >
+                  <Icon.close size={14} />
+                </button>
+              )}
+            </div>
           ))}
-          <button onClick={newDishDraft} aria-label="Новое блюдо">+</button>
+          <button className="dt__add" onClick={newDishDraft} aria-label="Новое блюдо">
+            <Icon.plus size={16} />
+          </button>
         </div>
 
         <section className="glass card">
@@ -193,16 +208,16 @@ export default function DishView(p: { toast: ToastApi; onOpenSettings: () => voi
             <button className="btn btn--full" onClick={() => setMergeOpen(true)}>
               Объединить в блюдо
             </button>
-
-            <button
-              className="btn btn--ghost btn--full"
-              style={{ minHeight: 48 }}
-              onClick={() => { removeDish(dish.id); p.toast.push({ text: 'Блюдо удалено' }) }}
-            >
-              <Icon.trash size={17} /> Удалить блюдо
-            </button>
           </>
         )}
+
+        <button
+          className="btn btn--ghost btn--full"
+          style={{ minHeight: 48 }}
+          onClick={() => { removeDish(dish.id); p.toast.push({ text: 'Блюдо удалено' }) }}
+        >
+          <Icon.trash size={17} /> Удалить блюдо
+        </button>
       </div>
 
       {mergeOpen && (

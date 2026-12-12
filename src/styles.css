@@ -40,6 +40,8 @@
 
   --brd: rgba(20, 24, 34, .10);
   --brd-2: rgba(20, 24, 34, .16);
+  /* край стекла: на светлом фоне белая линия не рисует прямоугольник */
+  --glass-edge: rgba(255, 255, 255, .60);
   --hi: rgba(255, 255, 255, .88);
   --sh: rgba(20, 24, 34, .10);
   --sh-strong: rgba(20, 24, 34, .18);
@@ -71,6 +73,7 @@
 
   --brd: rgba(255, 255, 255, .14);
   --brd-2: rgba(255, 255, 255, .22);
+  --glass-edge: rgba(255, 255, 255, .16);
   --hi: rgba(255, 255, 255, .11);
   --sh: rgba(0, 0, 0, .55);
   --sh-strong: rgba(0, 0, 0, .72);
@@ -97,10 +100,10 @@
   --glow-1: rgba(255, 158, 66, .50); --glow-2: rgba(110, 200, 178, .42);
 }
 [data-theme="rose"][data-scheme="light"] {
-  --bg: #F9E9EC; --ink: #22111A; --ink-2: #7A505C;
+  --bg: #F7DDE3; --ink: #22111A; --ink-2: #74505E;
   --accent: #8B1237; --on-accent: #FFF5F8; --accent-shadow: rgba(139, 18, 55, .38);
-  --surface: 255, 247, 249;
-  --glow-1: rgba(226, 92, 133, .55); --glow-2: rgba(112, 8, 44, .34);
+  --surface: 255, 242, 246;
+  --glow-1: rgba(233, 90, 134, .62); --glow-2: rgba(126, 10, 52, .30);
 }
 [data-theme="teal"][data-scheme="light"] {
   --bg: #DEEFEE; --ink: #0C1A19; --ink-2: #44615E;
@@ -308,10 +311,11 @@ button { cursor: pointer; }
 .glass {
   position: relative;
   background: var(--glass);
-  border: 1px solid var(--brd);
+  /* без жёсткой обводки: на светлом фоне линия читалась как нарисованный прямоугольник */
+  border: 1px solid var(--glass-edge);
   border-radius: var(--r-lg);
   box-shadow:
-    var(--sh) 0 10px 30px -6px,
+    var(--sh) 0 14px 34px -16px,
     inset 0 1px 0 var(--hi);
   backdrop-filter: blur(22px) saturate(170%);
   -webkit-backdrop-filter: blur(22px) saturate(170%);
@@ -469,6 +473,31 @@ textarea.input { padding: 12px 14px; min-height: 92px; resize: vertical; line-he
   background: var(--glass-3);
   color: var(--ink);
   box-shadow: 0 1px 4px var(--sh);
+}
+/* вкладка блюда с крестиком удаления */
+.segmented .dt {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  border-radius: var(--r-pill);
+}
+.segmented .dt.is-on { background: var(--glass-3); box-shadow: 0 1px 4px var(--sh); }
+.segmented .dt.is-on button[aria-pressed="true"] { background: transparent; box-shadow: none; }
+.segmented .dt__x {
+  display: grid;
+  place-items: center;
+  min-height: 0;
+  width: 36px;
+  min-width: 36px;
+  padding: 0;
+  color: var(--ink-2);
+}
+.segmented .dt__add {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  padding: 0;
+  color: var(--ink-2);
 }
 
 .chip {

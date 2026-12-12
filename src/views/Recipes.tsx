@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { uid, useStore } from '../lib/store'
-import { dishTotals, dishWeight, numText, parseNum, per100, roundAll, type Dish } from '../lib/calc'
-import { Empty, Icon, Sheet, Stars, Totals } from '../ui'
+import { dishTotals, dishWeight, numText, one, parseNum, per100, roundAll, scale, type Dish, type DishItem } from '../lib/calc'
+import { Empty, Icon, Sheet, Stars, Stepper, Totals } from '../ui'
 import type { ToastApi } from '../App'
 
 export default function RecipesView(p: { toast: ToastApi; onOpenSettings: () => void }) {
@@ -134,10 +134,16 @@ function RecipeSheet(p: {
   const [notes, setNotes] = useState(p.dish.notes)
   const [weight, setWeight] = useState(p.dish.weightOverride)
   const [portions, setPortions] = useState(p.dish.portions)
+  const [items, setItems] = useState<DishItem[]>(p.dish.items)
+  const [askGrams, setAskGrams] = useState('')
 
-  const total = roundAll(dishTotals(p.dish.items, byId))
-  const w = weight && weight > 0 ? weight : dishWeight(p.dish, p.dish.items)
+  const total = roundAll(dishTotals(items, byId))
+  const w = weight && weight > 0 ? weight : dishWeight({ ...p.dish, items }, items)
   const p100 = per100(total, w)
+  const asked = parseNum(askGrams)
+  const slice = p100 && Number.isFinite(asked) && asked > 0 ? scale(p100, asked) : null
+  const changed = JSON.stringify(items) !== JSON.stringify(p.dish.items)
+  const patch = { name: name.trim() || 'Без названия', notes, weightOverride: weight, portions, items }
 
   return (
     <Sheet
@@ -145,10 +151,10 @@ function RecipeSheet(p: {
       onClose={p.onClose}
       foot={
         <div className="stack" style={{ gap: 8 }}>
-          <button className="btn btn--full" onClick={() => p.onSave({ name: name.trim() || 'Без названия', notes, weightOverride: weight, portions }, false)}>
+          <button className="btn btn--full" onClick={() => p.onSave(patch, false)}>
             Сохранить изменения
           </button>
-          <button className="btn btn--ghost btn--full" style={{ minHeight: 46 }} onClick={() => p.onSave({ name: name.trim() || 'Без названия', notes, weightOverride: weight, portions }, true)}>
+          <button className="btn btn--ghost btn--full" style={{ minHeight: 46 }} onClick={() => p.onSave(patch, true)}>
             Сохранить как новый
           </button>
           <button className="btn btn--danger btn--full" style={{ minHeight: 46 }} onClick={p.onDelete}>
@@ -176,7 +182,7 @@ function RecipeSheet(p: {
             <input
               className="input input--num"
               inputMode="decimal"
-              placeholder={String(Math.round(dishWeight(p.dish, p.dish.items)))}
+              placeholder={String(Math.round(dishWeight({ ...p.dish, items }, items)))}
               value={weight != null ? numText(weight) : ''}
               onChange={(e) => {
                 const n = parseNum(e.target.value)
@@ -199,22 +205,53 @@ function RecipeSheet(p: {
         </div>
 
         <div>
-          <span className="label">Состав</span>
+          <span className="label">Сколько грамм взвесили</span>
+          <input
+            className="input input--num"
+            inputMode="decimal"
+            placeholder="Например, 75"
+            value={askGrams}
+            onChange={(e) => setAskGrams(e.target.value)}
+          />
+          {slice && (
+            <div className="totals" style={{ marginTop: 10 }}>
+              <div className="totals__hero"><b>{Math.round(slice.kcal)}</b><span>ккал в {numText(asked)} г</span></div>
+              <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                <span className="chip chip--p">Б {one(slice.protein)}</span>
+                <span className="chip chip--f">Ж {one(slice.fat)}</span>
+                <span className="chip chip--c">У {one(slice.carbs)}</span>
+              </div>
+            </div>
+          )}
+        </div>
+
+        <div>
+          <span className="label">Состав{changed ? ' · изменён' : ''}</span>
           <div className="list">
-            {p.dish.items.map((it, i) => {
+            {items.map((it, i) => {
               const ing = byId.get(it.ingredientId)
               if (!ing) return null
               return (
-                <div className="item" key={i} style={{ ['--i' as string]: i }}>
+                <div className="item" key={it.ingredientId + i} style={{ ['--i' as string]: i }}>
                   <div className="grow">
                     <div className="item__name">{ing.name}</div>
                     <div className="item__meta">{Math.round(ing.kcal)} ккал/100 г</div>
                   </div>
-                  <span className="chip">{it.grams} г</span>
+                  <Stepper
+                    value={it.grams}
+                    step={50}
+                    ariaLabel={`Вес: ${ing.name}`}
+                    onChange={(g) =>
+                      setItems((list) => list.map((x, j) => (j === i ? { ...x, grams: g } : x)))
+                    }
+                  />
                 </div>
               )
             })}
           </div>
+          <p className="muted" style={{ margin: '8px 0 0', fontSize: 12 }}>
+            Поменяйте граммовки — КБЖУ на 100 г и на порцию пересчитаются.
+          </p>
         </div>
 
         <label className="field">
