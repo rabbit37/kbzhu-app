@@ -17,7 +17,37 @@ export type ThemeId =
   | 'graphite'
   | 'cocoa'
 export type Scheme = 'auto' | 'light' | 'dark'
-export type Settings = { theme: ThemeId; scheme: Scheme }
+export type FontId =
+  | 'inter'
+  | 'manrope'
+  | 'golos'
+  | 'onest'
+  | 'nunito'
+  | 'rubik'
+  | 'jost'
+  | 'comfortaa'
+  | 'lora'
+  | 'serif'
+/** светлая и тёмная темы выбираются отдельно — можно собрать «розовое вино + графит» */
+export type Settings = { light: ThemeId; dark: ThemeId; scheme: Scheme; font: FontId }
+
+export const DEFAULT_SETTINGS: Settings = {
+  light: 'noon',
+  dark: 'noon',
+  scheme: 'auto',
+  font: 'inter',
+}
+
+/** старое хранилище знало одну тему — разводим её на обе половины */
+function migrate(raw: unknown): Settings {
+  const s = (raw ?? {}) as Partial<Settings> & { theme?: ThemeId }
+  return {
+    light: s.light ?? s.theme ?? DEFAULT_SETTINGS.light,
+    dark: s.dark ?? s.theme ?? DEFAULT_SETTINGS.dark,
+    scheme: s.scheme ?? DEFAULT_SETTINGS.scheme,
+    font: s.font ?? DEFAULT_SETTINGS.font,
+  }
+}
 
 export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4)
 
@@ -53,7 +83,7 @@ function freshState(): State {
     dishes: [d],
     recipes: [],
     activeDishId: d.id,
-    settings: { theme: 'noon', scheme: 'auto' },
+    settings: DEFAULT_SETTINGS,
   }
 }
 
@@ -113,7 +143,7 @@ export function Store({ children }: { children: ReactNode }) {
             activeDishId: saved.activeDishId && dishes.some((d) => d.id === saved.activeDishId)
               ? saved.activeDishId
               : dishes[0].id,
-            settings: saved.settings ?? { theme: 'noon', scheme: 'auto' },
+            settings: migrate(saved.settings),
           })
         }
         loaded.current = true

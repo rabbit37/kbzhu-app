@@ -1,10 +1,10 @@
-import { useStore, type Scheme, type ThemeId } from '../lib/store'
+import { useStore, type FontId, type Scheme, type ThemeId } from '../lib/store'
 import { Sheet } from '../ui'
 import type { ToastApi } from '../App'
 
 const THEMES: { id: ThemeId; name: string; light: string[]; dark: string[] }[] = [
   { id: 'noon',     name: 'Полдень',  light: ['#EDF0EA', '#A8490F', '#FF9E42'], dark: ['#0B0C0B', '#FFA95C', '#1B6F5E'] },
-  { id: 'rose',     name: 'Роза · вино', light: ['#F9E9EC', '#8B1237', '#E25C85'], dark: ['#1C0E13', '#FFAEC2', '#B41444'] },
+  { id: 'rose',     name: 'Роза · вино', light: ['#F7DDE3', '#8B1237', '#E9568C'], dark: ['#1C0E13', '#FFAEC2', '#B41444'] },
   { id: 'teal',     name: 'Бирюза',   light: ['#DEEFEE', '#00564C', '#2EBEAC'], dark: ['#06110F', '#6FE6D2', '#0C806E'] },
   { id: 'peach',    name: 'Персик',   light: ['#FDEADF', '#AC330F', '#FF8A42'], dark: ['#170E09', '#FFAE7E', '#A03A10'] },
   { id: 'lavender', name: 'Лаванда',  light: ['#F0EAF9', '#512E9E', '#A07AFF'], dark: ['#0E0B16', '#C5B0FF', '#5E34BE'] },
@@ -21,20 +21,61 @@ const SCHEMES: { id: Scheme; label: string }[] = [
   { id: 'dark', label: 'Тёмная' },
 ]
 
+/** шрифты лежат в src/assets/fonts; 10 пар «кириллица + латиница» */
+const FONTS: { id: FontId; name: string; hint: string }[] = [
+  { id: 'inter', name: 'Inter', hint: 'Нейтральный, как в iOS' },
+  { id: 'manrope', name: 'Manrope', hint: 'Геометричный, чёткие цифры' },
+  { id: 'golos', name: 'Golos Text', hint: 'Русский характер' },
+  { id: 'onest', name: 'Onest', hint: 'Спокойный, современный' },
+  { id: 'nunito', name: 'Nunito', hint: 'Мягкий и тёплый' },
+  { id: 'rubik', name: 'Rubik', hint: 'Плотный, уверенный' },
+  { id: 'jost', name: 'Jost', hint: 'Тонкий, почти журнальный' },
+  { id: 'comfortaa', name: 'Comfortaa', hint: 'Округлый, дружелюбный' },
+  { id: 'lora', name: 'Lora', hint: 'Книжный, с засечками' },
+  { id: 'serif', name: 'Source Serif', hint: 'Редакторский, строгий' },
+]
+
 export default function SettingsSheet(p: {
-  theme: ThemeId
+  light: ThemeId
+  dark: ThemeId
   scheme: Scheme
-  dark: boolean
-  onTheme: (t: ThemeId) => void
+  font: FontId
+  onLight: (t: ThemeId) => void
+  onDark: (t: ThemeId) => void
   onScheme: (s: Scheme) => void
+  onFont: (f: FontId) => void
   onClose: () => void
   toast: ToastApi
 }) {
   const { resetBase } = useStore()
 
+  const swatches = (active: ThemeId, onPick: (t: ThemeId) => void, dark: boolean) => (
+    <div className="theme-grid">
+      {THEMES.map((t) => {
+        const [bg, accent, glow] = dark ? t.dark : t.light
+        return (
+          <button
+            key={t.id}
+            className="theme-swatch"
+            aria-pressed={active === t.id}
+            onClick={() => onPick(t.id)}
+          >
+            <div
+              className="theme-swatch__preview"
+              style={{ background: `radial-gradient(120% 100% at 18% 0%, ${glow}aa, transparent 72%), ${bg}` }}
+            >
+              <div className="theme-swatch__accent" style={{ background: accent }} />
+            </div>
+            <div className="theme-swatch__name">{t.name}</div>
+          </button>
+        )
+      })}
+    </div>
+  )
+
   return (
     <Sheet title="Внешний вид" onClose={p.onClose}>
-      <div className="stack" style={{ gap: 18 }}>
+      <div className="stack" style={{ gap: 20 }}>
         <div>
           <span className="label">Режим</span>
           <div className="segmented" role="group" aria-label="Светлая или тёмная">
@@ -50,33 +91,39 @@ export default function SettingsSheet(p: {
         </div>
 
         <div>
-          <span className="label">Цвет</span>
-          <div className="theme-grid">
-            {THEMES.map((t) => {
-              const [bg, accent, glow] = p.dark ? t.dark : t.light
-              return (
-                <button
-                  key={t.id}
-                  className="theme-swatch"
-                  aria-pressed={p.theme === t.id}
-                  onClick={() => p.onTheme(t.id)}
-                >
-                  <div
-                    className="theme-swatch__preview"
-                    style={{ background: `radial-gradient(120% 100% at 15% 0%, ${glow}88, transparent 72%), ${bg}` }}
-                  >
-                    <div className="theme-swatch__accent" style={{ background: accent }} />
-                  </div>
-                  <div>
-                    <div className="theme-swatch__name">{t.name}</div>
-                  </div>
-                </button>
-              )
-            })}
-          </div>
-          <p className="muted" style={{ margin: '8px 0 0', fontSize: 12 }}>
-            Каждая тема — в светлой и тёмной версии. Переключается режимом выше.
+          <span className="label">Светлая тема</span>
+          {swatches(p.light, p.onLight, false)}
+        </div>
+
+        <div>
+          <span className="label">Тёмная тема</span>
+          {swatches(p.dark, p.onDark, true)}
+          <p className="muted" style={{ margin: '10px 0 0', fontSize: 12, lineHeight: 1.45 }}>
+            Светлую и тёмную выбираете отдельно — например, светлое «Роза · вино», а тёмное
+            «Графит».
           </p>
+        </div>
+
+        <div>
+          <span className="label">Шрифт</span>
+          <div className="font-list">
+            {FONTS.map((f) => (
+              <button
+                key={f.id}
+                className="font-row"
+                aria-pressed={p.font === f.id}
+                onClick={() => p.onFont(f.id)}
+                style={{ fontFamily: `var(--font-${f.id})` }}
+              >
+                <span className="font-row__sample">Аа 123</span>
+                <span className="font-row__text">
+                  <span className="font-row__name">{f.name}</span>
+                  <span className="font-row__hint">{f.hint}</span>
+                </span>
+                {p.font === f.id && <span className="font-row__check">✓</span>}
+              </button>
+            ))}
+          </div>
         </div>
 
         <hr className="divider" />

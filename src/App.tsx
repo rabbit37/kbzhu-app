@@ -27,12 +27,16 @@ export default function App() {
     settings.scheme === 'auto' ? (systemDark ? 'dark' : 'light') : settings.scheme
 
   useEffect(() => {
-    document.documentElement.dataset.theme = settings.theme
-    document.documentElement.dataset.scheme = scheme
+    const root = document.documentElement
+    root.dataset.light = settings.light
+    root.dataset.dark = settings.dark
+    root.dataset.theme = scheme === 'dark' ? settings.dark : settings.light
+    root.dataset.scheme = scheme
+    root.dataset.font = settings.font
     const meta = document.querySelector('meta[name="theme-color"]')
-    const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()
+    const bg = getComputedStyle(root).getPropertyValue('--bg').trim()
     if (meta && bg) meta.setAttribute('content', bg)
-  }, [settings.theme, scheme])
+  }, [settings.light, settings.dark, settings.font, scheme])
 
   const toastApi = useMemo<ToastApi>(
     () => ({
@@ -69,7 +73,10 @@ export default function App() {
       {tab === 'recipes' && <RecipesView toast={toastApi} onOpenSettings={() => setSettingsOpen(true)} />}
 
       <nav className="tabbar" aria-label="Разделы">
-        <div className="tabbar__inner">
+        <div
+          className="tabbar__inner"
+          style={{ ['--tab-index' as string]: Math.max(0, TABS.findIndex((t) => t.id === tab)) }}
+        >
           {TABS.map((t) => (
             <button
               key={t.id}
@@ -89,12 +96,15 @@ export default function App() {
 
       {settingsOpen && (
         <SettingsSheet
-          theme={settings.theme}
+          light={settings.light}
+          dark={settings.dark}
           scheme={settings.scheme}
-          dark={scheme === 'dark'}
+          font={settings.font}
           toast={toastApi}
-          onTheme={(theme: ThemeId) => setSettings({ ...settings, theme })}
-          onScheme={(s: Scheme) => setSettings({ ...settings, scheme: s })}
+          onLight={(light: ThemeId) => setSettings({ ...settings, light })}
+          onDark={(dark: ThemeId) => setSettings({ ...settings, dark })}
+          onScheme={(scheme: Scheme) => setSettings({ ...settings, scheme })}
+          onFont={(font) => setSettings({ ...settings, font })}
           onClose={() => setSettingsOpen(false)}
         />
       )}
