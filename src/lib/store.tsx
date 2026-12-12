@@ -74,6 +74,7 @@ type State = {
   recipes: Dish[]
   activeDishId: string
   settings: Settings
+  favorites: string[]
 }
 
 function freshState(): State {
@@ -84,6 +85,7 @@ function freshState(): State {
     recipes: [],
     activeDishId: d.id,
     settings: DEFAULT_SETTINGS,
+    favorites: [],
   }
 }
 
@@ -105,6 +107,8 @@ type Ctx = Omit<State, 'activeDishId'> & {
   removeRecipe: (id: string) => void
   setSettings: (s: Settings) => void
   resetBase: () => void
+  favorites: string[]
+  toggleFavorite: (id: string) => void
 }
 
 const StoreCtx = createContext<Ctx | null>(null)
@@ -144,6 +148,7 @@ export function Store({ children }: { children: ReactNode }) {
               ? saved.activeDishId
               : dishes[0].id,
             settings: migrate(saved.settings),
+            favorites: saved.favorites ?? [],
           })
         }
         loaded.current = true
@@ -170,6 +175,7 @@ export function Store({ children }: { children: ReactNode }) {
       activeDishId: activeDish?.id ?? '',
       activeDish,
       byId,
+      favorites: state.favorites,
 
       addIngredient: (i) => setState((s) => ({ ...s, ingredients: [...s.ingredients, i] })),
       updateIngredient: (i) =>
@@ -234,6 +240,12 @@ export function Store({ children }: { children: ReactNode }) {
       removeRecipe: (id) => setState((s) => ({ ...s, recipes: s.recipes.filter((x) => x.id !== id) })),
 
       setSettings: (settings) => setState((s) => ({ ...s, settings })),
+
+      toggleFavorite: (id) =>
+        setState((s) => ({
+          ...s,
+          favorites: s.favorites.includes(id) ? s.favorites.filter((x) => x !== id) : [...s.favorites, id],
+        })),
 
       resetBase: () =>
         setState((s) => ({

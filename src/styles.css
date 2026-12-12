@@ -654,6 +654,17 @@ textarea.input { padding: 12px 14px; min-height: 92px; resize: vertical; line-he
 /* ============ список ингредиентов ============ */
 .list { display: flex; flex-direction: column; }
 
+.item-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-bottom: 1px solid var(--brd);
+  animation: rise .32s var(--ease) both;
+  animation-delay: calc(var(--i, 0) * 24ms);
+}
+.item-row:last-child { border-bottom: 0; }
+.item-row > .item { flex: 1; min-width: 0; border-bottom: 0; animation: none; }
+
 .item {
   display: flex;
   align-items: center;

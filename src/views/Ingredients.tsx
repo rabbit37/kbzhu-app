@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { numText, parseNum, roundAll, type Ingredient } from '../lib/calc'
 import { searchBase } from '../lib/base'
 import { lookupBarcode, searchOff } from '../lib/off'
@@ -13,8 +13,46 @@ type Props = {
   onOpenSettings: () => void
 }
 
+/** строка продукта: слева название, справа — звёздочка «в избранное» */
+function ProductRow({ r, i, fav, onPick, onFav, right }: {
+  r: Ingredient
+  i: number
+  fav: boolean
+  onPick: () => void
+  onFav: () => void
+  right?: ReactNode
+}) {
+  return (
+    <div className="item-row" style={{ ['--i' as string]: i }}>
+      <button
+        className="item"
+        style={{ border: 0, textAlign: 'left', background: 'transparent', color: 'inherit' }}
+        onClick={onPick}
+      >
+        <div className="grow">
+          <div className="item__name">{r.name}</div>
+          <div className="item__meta">
+            {r.brand ? r.brand + ' · ' : ''}
+            {Math.round(r.kcal)} ккал · Б {r.protein} · Ж {r.fat} · У {r.carbs}
+          </div>
+        </div>
+        {right}
+      </button>
+      <button
+        className={'star' + (fav ? ' is-on' : '')}
+        style={{ width: 40, height: 40, flex: '0 0 auto' }}
+        aria-label={fav ? 'Убрать из избранного' : 'В избранное'}
+        aria-pressed={fav}
+        onClick={onFav}
+      >
+        <Icon.star size={18} filled={fav} />
+      </button>
+    </div>
+  )
+}
+
 export default function IngredientsView({ toast, onAddToDish, onOpenSettings }: Props) {
-  const { ingredients, byId } = useStore()
+  const { ingredients, byId, favorites, toggleFavorite } = useStore()
   const [q, setQ] = useState('')
   const [online, setOnline] = useState<'idle' | 'loading' | 'done' | 'error'>('idle')
   const [offResults, setOffResults] = useState<Ingredient[]>([])
@@ -23,8 +61,20 @@ export default function IngredientsView({ toast, onAddToDish, onOpenSettings }: 
   const [manualOpen, setManualOpen] = useState(false)
   const [baseOpen, setBaseOpen] = useState(false)
 
-  const mine = useMemo(() => ingredients.filter((i) => i.source !== 'base'), [ingredients])
-  const baseAll = useMemo(() => searchBase('', 500), [])
+  const favSet = useMemo(() => new Set(favorites), [favorites])
+  const mine = useMemo(
+    () => ingredients.filter((i) => i.source !== 'base').sort((a, b) => a.name.localeCompare(b.name, 'ru')),
+    [ingredients],
+  )
+  const favList = useMemo(
+    () => favorites.map((id) => byId.get(id)).filter((x): x is Ingredient => !!x),
+    [favorites, byId],
+  )
+  const isFav = (id: string) => favSet.has(id)
+  const baseAll = useMemo(
+    () => searchBase('', 500).sort((a, b) => a.name.localeCompare(b.name, 'ru')),
+    [],
+  )
   const searching = !!q.trim()
   const local = useMemo(() => {
     if (!searching) return mine
@@ -32,8 +82,11 @@ export default function IngredientsView({ toast, onAddToDish, onOpenSettings }: 
     const fromMine = mine.filter((i) => i.name.toLowerCase().includes(s))
     const seen = new Set(fromMine.map((i) => i.name.toLowerCase()))
     const fromBase = searchBase(q, 24).filter((i) => !seen.has(i.name.toLowerCase()))
-    return [...fromMine, ...fromBase]
-  }, [q, mine, searching])
+    // избранное наверх, дальше по алфавиту
+    return [...fromMine, ...fromBase].sort(
+      (a, b) => (favSet.has(b.id) ? 1 : 0) - (favSet.has(a.id) ? 1 : 0) || a.name.localeCompare(b.name, 'ru'),
+    )
+  }, [q, mine, searching, favSet])
 
   const runOff = async () => {
     if (!q.trim()) return
@@ -107,21 +160,15 @@ export default function IngredientsView({ toast, onAddToDish, onOpenSettings }: 
           </p>
           <div className="list">
             {offResults.map((r, i) => (
-              <button
+              <ProductRow
                 key={r.id}
-                className="item"
-                style={{ ['--i' as string]: i, border: 0, textAlign: 'left', width: '100%', background: 'transparent', color: 'inherit' }}
-                onClick={() => setPicked(r)}
-              >
-                <div className="grow">
-                  <div className="item__name">{r.name}</div>
-                  <div className="item__meta">
-                    {r.brand ? r.brand + ' · ' : ''}
-                    {Math.round(r.kcal)} ккал · Б {r.protein} · Ж {r.fat} · У {r.carbs}
-                  </div>
-                </div>
-                <span className="chip">выбрать</span>
-              </button>
+                r={r}
+                i={i}
+                fav={isFav(r.id)}
+                onPick={() => setPicked(r)}
+                onFav={() => toggleFavorite(r.id)}
+                right={<span className="chip">выбрать</span>}
+              />
             ))}
           </div>
           <button
@@ -131,6 +178,24 @@ export default function IngredientsView({ toast, onAddToDish, onOpenSettings }: 
           >
             Ничего не подошло — введу сам
           </button>
+        </section>
+      )}
+
+      {!searching && favList.length > 0 && (
+        <section className="glass card">
+          <h2 className="h2" style={{ marginBottom: 8 }}>Избранное</h2>
+          <div className="list">
+            {favList.map((r, i) => (
+              <ProductRow
+                key={r.id}
+                r={r}
+                i={i}
+                fav
+                onPick={() => setPicked(r)}
+                onFav={() => toggleFavorite(r.id)}
+              />
+            ))}
+          </div>
         </section>
       )}
 
@@ -147,20 +212,15 @@ export default function IngredientsView({ toast, onAddToDish, onOpenSettings }: 
         ) : (
           <div className="list">
             {local.map((r, i) => (
-              <button
+              <ProductRow
                 key={r.id}
-                className="item"
-                style={{ ['--i' as string]: i, border: 0, textAlign: 'left', width: '100%', background: 'transparent', color: 'inherit' }}
-                onClick={() => setPicked(r)}
-              >
-                <div className="grow">
-                  <div className="item__name">{r.name}</div>
-                  <div className="item__meta">
-                    {Math.round(r.kcal)} ккал · Б {r.protein} · Ж {r.fat} · У {r.carbs}
-                  </div>
-                </div>
-                {r.source !== 'base' && <span className="badge badge--mine">моё</span>}
-              </button>
+                r={r}
+                i={i}
+                fav={isFav(r.id)}
+                onPick={() => setPicked(r)}
+                onFav={() => toggleFavorite(r.id)}
+                right={r.source !== 'base' ? <span className="badge badge--mine">моё</span> : undefined}
+              />
             ))}
           </div>
         )}
@@ -181,19 +241,14 @@ export default function IngredientsView({ toast, onAddToDish, onOpenSettings }: 
           {baseOpen && (
             <div className="list" style={{ marginTop: 8 }}>
               {baseAll.map((r, i) => (
-                <button
+                <ProductRow
                   key={r.id}
-                  className="item"
-                  style={{ ['--i' as string]: i, border: 0, textAlign: 'left', width: '100%', background: 'transparent', color: 'inherit' }}
-                  onClick={() => setPicked(r)}
-                >
-                  <div className="grow">
-                    <div className="item__name">{r.name}</div>
-                    <div className="item__meta">
-                      {Math.round(r.kcal)} ккал · Б {r.protein} · Ж {r.fat} · У {r.carbs}
-                    </div>
-                  </div>
-                </button>
+                  r={r}
+                  i={i}
+                  fav={isFav(r.id)}
+                  onPick={() => setPicked(r)}
+                  onFav={() => toggleFavorite(r.id)}
+                />
               ))}
             </div>
           )}
