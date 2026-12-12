@@ -1,0 +1,449 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { numText, parseNum, roundAll, type Ingredient } from '../lib/calc'
+import { searchBase } from '../lib/base'
+import { lookupBarcode, searchOff } from '../lib/off'
+import { uid, useStore } from '../lib/store'
+import { Icon, Sheet, Stepper, Totals } from '../ui'
+import type { ToastApi } from '../App'
+import { scale } from '../lib/calc'
+
+type Props = { toast: ToastApi; onAddToDish: (ing: Ingredient, grams: number) => void }
+
+export default function IngredientsView({ toast, onAddToDish }: Props) {
+  const { ingredients, byId } = useStore()
+  const [q, setQ] = useState('')
+  const [online, setOnline] = useState<'idle' | 'loading' | 'done' | 'error'>('idle')
+  const [offResults, setOffResults] = useState<Ingredient[]>([])
+  const [picked, setPicked] = useState<Ingredient | null>(null)
+  const [scanOpen, setScanOpen] = useState(false)
+  const [manualOpen, setManualOpen] = useState(false)
+
+  const mine = useMemo(() => ingredients.filter((i) => i.source !== 'base'), [ingredients])
+  const local = useMemo(() => {
+    const s = q.trim().toLowerCase()
+    const fromMine = mine.filter((i) => i.name.toLowerCase().includes(s))
+    const seen = new Set(fromMine.map((i) => i.name.toLowerCase()))
+    const fromBase = searchBase(q, 24).filter((i) => !seen.has(i.name.toLowerCase()))
+    return [...fromMine, ...fromBase]
+  }, [q, mine])
+
+  const runOff = async () => {
+    if (!q.trim()) return
+    setOnline('loading')
+    const res = await searchOff(q)
+    setOffResults(res)
+    setOnline(res.length ? 'done' : 'error')
+  }
+
+  return (
+    <div className="view">
+      <header className="topbar">
+        <div>
+          <h1 className="topbar__title">Продукты</h1>
+          <p className="topbar__sub">{byId.size} позиций · {mine.length} своих</p>
+        </div>
+        <button className="icon-btn" onClick={() => setManualOpen(true)} aria-label="Добавить вручную">
+          <Icon.plus />
+        </button>
+      </header>
+
+      <div className="search">
+        <Icon.search />
+        <input
+          value={q}
+          onChange={(e) => { setQ(e.target.value); setOnline('idle') }}
+          placeholder="Картошка, рис, творог…"
+          aria-label="Поиск продукта"
+          enterKeyHint="search"
+          onKeyDown={(e) => { if (e.key === 'Enter') void runOff() }}
+        />
+        {q && (
+          <button className="star" style={{ width: 32, height: 32 }} onClick={() => { setQ(''); setOnline('idle') }} aria-label="Очистить">
+            <Icon.close size={16} />
+          </button>
+        )}
+      </div>
+
+      <div className="row" style={{ gap: 8 }}>
+        <button className="btn btn--ghost btn--full" style={{ minHeight: 48 }} onClick={() => setScanOpen(true)}>
+          <Icon.scan size={19} /> Сканировать
+        </button>
+        <button
+          className="btn btn--ghost btn--full"
+          style={{ minHeight: 48 }}
+          onClick={() => void runOff()}
+          disabled={!q.trim() || online === 'loading'}
+        >
+          {online === 'loading' ? 'Ищу…' : 'В OpenFoodFacts'}
+        </button>
+      </div>
+
+      {online === 'error' && (
+        <p className="error-text" style={{ margin: 0 }}>Ничего не нашлось или нет сети — введите вручную.</p>
+      )}
+
+      {offResults.length > 0 && (
+        <section className="glass card">
+          <div className="row" style={{ marginBottom: 4 }}>
+            <h2 className="h2 grow">Из OpenFoodFacts</h2>
+            <span className="badge badge--off">проверь данные</span>
+          </div>
+          <p className="muted" style={{ margin: '0 0 6px', fontSize: 12.5 }}>
+            Краудсорсинг: цифры разные. Выберите подходящий вариант.
+          </p>
+          <div className="list">
+            {offResults.map((r, i) => (
+              <button
+                key={r.id}
+                className="item"
+                style={{ ['--i' as string]: i, border: 0, textAlign: 'left', width: '100%', background: 'transparent', color: 'inherit' }}
+                onClick={() => setPicked(r)}
+              >
+                <div className="grow">
+                  <div className="item__name">{r.name}</div>
+                  <div className="item__meta">
+                    {r.brand ? r.brand + ' · ' : ''}{Math.round(r.kcal)} ккал/100 г
+                  </div>
+                </div>
+                <span className="chip">выбрать</span>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
+      <section className="glass card">
+        <h2 className="h2" style={{ marginBottom: 8 }}>
+          {q.trim() ? 'Найдено' : 'Моя база'}
+        </h2>
+        {local.length === 0 ? (
+          <p className="muted" style={{ margin: 0, fontSize: 13.5 }}>
+            Нет в офлайн-базе. Нажмите «В OpenFoodFacts» или добавьте вручную.
+          </p>
+        ) : (
+          <div className="list">
+            {local.map((r, i) => (
+              <button
+                key={r.id}
+                className="item"
+                style={{ ['--i' as string]: i, border: 0, textAlign: 'left', width: '100%', background: 'transparent', color: 'inherit' }}
+                onClick={() => setPicked(r)}
+              >
+                <div className="grow">
+                  <div className="item__name">{r.name}</div>
+                  <div className="item__meta">
+                    {Math.round(r.kcal)} ккал · Б {r.protein} · Ж {r.fat} · У {r.carbs}
+                  </div>
+                </div>
+              </button>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {picked && (
+        <ProductSheet
+          ing={picked}
+          onClose={() => setPicked(null)}
+          onAdd={(ing, grams, save) => {
+            if (save) toast.push({ text: `«${ing.name}» сохранён в базу` })
+            onAddToDish(ing, grams)
+            setPicked(null)
+          }}
+        />
+      )}
+
+      {manualOpen && <ManualSheet onClose={() => setManualOpen(false)} onAdd={(ing, g, save) => {
+        onAddToDish(ing, g)
+        if (save) toast.push({ text: `«${ing.name}» сохранён в базу` })
+        setManualOpen(false)
+      }} />}
+
+      {scanOpen && (
+        <ScanSheet
+          onClose={() => setScanOpen(false)}
+          onFound={(list) => { setScanOpen(false); if (list[0]) setPicked(list[0]) }}
+          onManual={() => { setScanOpen(false); setManualOpen(true) }}
+          toast={toast}
+        />
+      )}
+    </div>
+  )
+}
+
+/* =============== карточка продукта =============== */
+function ProductSheet(p: {
+  ing: Ingredient
+  onClose: () => void
+  onAdd: (i: Ingredient, grams: number, save: boolean) => void
+}) {
+  const { addIngredient, updateIngredient, byId } = useStore()
+  const exists = byId.has(p.ing.id) && p.ing.source !== 'base'
+  const [draft, setDraft] = useState<Ingredient>(p.ing)
+  const [grams, setGrams] = useState(100)
+
+  const set = <K extends keyof Ingredient>(k: K, v: Ingredient[K]) => setDraft((d) => ({ ...d, [k]: v }))
+  const numField = (k: 'kcal' | 'protein' | 'fat' | 'carbs' | 'fiber' | 'salt' | 'satFat') => (
+    <label className="field grow">
+      <span className="label">{LABELS[k]}</span>
+      <input
+        className="input input--num"
+        inputMode="decimal"
+        value={numText(draft[k])}
+        onChange={(e) => {
+          const n = parseNum(e.target.value)
+          set(k, (Number.isFinite(n) && n >= 0 ? n : 0) as never)
+        }}
+      />
+    </label>
+  )
+
+  const preview = roundAll(scale(draft, grams))
+
+  return (
+    <Sheet
+      title="Продукт"
+      onClose={p.onClose}
+      foot={
+        <div className="row" style={{ gap: 8 }}>
+          <Stepper value={grams} onChange={setGrams} step={50} unit="г" ariaLabel="Вес порции" />
+          <button
+            className="btn grow"
+            onClick={() => {
+              const ing: Ingredient = { ...draft, unverified: false, id: exists ? draft.id : uid(), created: Date.now() }
+              if (draft.source === 'off') ing.source = 'off'
+              if (exists) updateIngredient(ing)
+              else addIngredient(ing)
+              p.onAdd(ing, grams, true)
+            }}
+          >
+            В блюдо
+          </button>
+        </div>
+      }
+    >
+      <div className="stack">
+        <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+          <span className={'badge ' + (draft.source === 'off' ? 'badge--off' : draft.source === 'manual' ? 'badge--mine' : 'badge--base')}>
+            {draft.source === 'off' ? 'OpenFoodFacts · проверь' : draft.source === 'manual' ? 'моё' : 'офлайн-база'}
+          </span>
+          {draft.barcode && <span className="badge">{draft.barcode}</span>}
+          {draft.brand && <span className="badge">{draft.brand}</span>}
+        </div>
+
+        <label className="field">
+          <span className="label">Название</span>
+          <input className="input" value={draft.name} onChange={(e) => set('name', e.target.value)} />
+        </label>
+
+        <div className="row" style={{ alignItems: 'flex-start' }}>
+          {numField('kcal')}
+          {numField('protein')}
+        </div>
+        <div className="row" style={{ alignItems: 'flex-start' }}>
+          {numField('fat')}
+          {numField('carbs')}
+        </div>
+        <div className="row" style={{ alignItems: 'flex-start' }}>
+          {numField('fiber')}
+          {numField('salt')}
+        </div>
+        <div className="row" style={{ alignItems: 'flex-start' }}>
+          {numField('satFat')}
+          <div className="grow" />
+        </div>
+
+        <p className="muted" style={{ margin: 0, fontSize: 12 }}>
+          Все значения — на 100 г нетто.
+        </p>
+
+        <Totals per100={null} total={preview} weight={grams} />
+      </div>
+    </Sheet>
+  )
+}
+
+const LABELS = {
+  kcal: 'Ккал',
+  protein: 'Белки',
+  fat: 'Жиры',
+  carbs: 'Углеводы',
+  fiber: 'Клетчатка',
+  salt: 'Соль',
+  satFat: 'Насыщ. жиры',
+}
+
+/* =============== ручной ввод =============== */
+function ManualSheet(p: {
+  onClose: () => void
+  onAdd: (i: Ingredient, grams: number, save: boolean) => void
+}) {
+  const [draft, setDraft] = useState<Ingredient>({
+    id: uid(), name: '', source: 'manual', kcal: 0, protein: 0, fat: 0, carbs: 0, created: Date.now(),
+  })
+  const [grams, setGrams] = useState(100)
+  const [err, setErr] = useState('')
+
+  const set = <K extends keyof Ingredient>(k: K, v: Ingredient[K]) => setDraft((d) => ({ ...d, [k]: v }))
+  const numField = (k: 'kcal' | 'protein' | 'fat' | 'carbs' | 'fiber' | 'salt' | 'satFat') => (
+    <label className="field grow">
+      <span className="label">{LABELS[k]}</span>
+      <input
+        className="input input--num"
+        inputMode="decimal"
+        value={numText(draft[k])}
+        onChange={(e) => {
+          const n = parseNum(e.target.value)
+          set(k, (Number.isFinite(n) && n >= 0 ? n : 0) as never)
+        }}
+      />
+    </label>
+  )
+
+  return (
+    <Sheet
+      title="Свой продукт"
+      onClose={p.onClose}
+      foot={
+        <div className="row" style={{ gap: 8 }}>
+          <Stepper value={grams} onChange={setGrams} step={50} ariaLabel="Вес порции" />
+          <button
+            className="btn grow"
+            onClick={() => {
+              if (!draft.name.trim()) { setErr('Введите название'); return }
+              setErr('')
+              p.onAdd({ ...draft, name: draft.name.trim() }, grams, true)
+            }}
+          >
+            В блюдо
+          </button>
+        </div>
+      }
+    >
+      <div className="stack">
+        <label className="field">
+          <span className="label">Название</span>
+          <input
+            className={'input' + (err ? ' is-error' : '')}
+            value={draft.name}
+            placeholder="Например, бабушкины котлеты"
+            onChange={(e) => set('name', e.target.value)}
+            autoFocus
+          />
+          {err && <p className="error-text">{err}</p>}
+        </label>
+        <div className="row" style={{ alignItems: 'flex-start' }}>
+          {numField('kcal')}
+          {numField('protein')}
+        </div>
+        <div className="row" style={{ alignItems: 'flex-start' }}>
+          {numField('fat')}
+          {numField('carbs')}
+        </div>
+        <div className="row" style={{ alignItems: 'flex-start' }}>
+          {numField('fiber')}
+          {numField('salt')}
+        </div>
+        <p className="muted" style={{ margin: 0, fontSize: 12 }}>
+          На 100 г. Продукт сохранится в вашу базу и будет доступен в других рецептах.
+        </p>
+      </div>
+    </Sheet>
+  )
+}
+
+/* =============== сканер =============== */
+function ScanSheet(p: {
+  onClose: () => void
+  onFound: (l: Ingredient[]) => void
+  onManual: () => void
+  toast: ToastApi
+}) {
+  const video = useRef<HTMLVideoElement | null>(null)
+  const [state, setState] = useState<'starting' | 'live' | 'error' | 'searching'>('starting')
+  const [msg, setMsg] = useState('')
+  const [code, setCode] = useState('')
+
+  useEffect(() => {
+    let stop = () => {}
+    let cancelled = false
+
+    void (async () => {
+      const { BrowserMultiFormatReader } = await import('@zxing/browser')
+      if (cancelled) return
+      const reader = new BrowserMultiFormatReader()
+      try {
+        const controls = await reader.decodeFromVideoDevice(undefined, video.current!, (result, _err) => {
+          if (!result || cancelled) return
+          cancelled = true
+          controls.stop()
+          stop = () => controls.stop()
+          const text = result.getText()
+          setState('searching')
+          setMsg('Ищу ' + text + '…')
+          void lookupBarcode(text).then((list) => {
+            if (list.length) p.onFound(list)
+            else {
+              setCode(text)
+              setState('error')
+              setMsg(`Товара ${text} нет в OpenFoodFacts`)
+            }
+          })
+        })
+        stop = () => controls.stop()
+        if (!cancelled) setState('live')
+      } catch {
+        setState('error')
+        setMsg('Камера недоступна. Нужен HTTPS и разрешение.')
+      }
+    })()
+
+    return () => { cancelled = true; stop() }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  return (
+    <Sheet
+      title="Сканер"
+      onClose={p.onClose}
+      foot={
+        <div className="stack" style={{ gap: 8 }}>
+          <div className="row" style={{ gap: 8 }}>
+            <input
+              className="input grow"
+              inputMode="numeric"
+              placeholder="Штрихкод вручную"
+              value={code}
+              onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
+            />
+            <button
+              className="btn"
+              disabled={code.length < 8}
+              onClick={async () => {
+                setState('searching')
+                setMsg('Ищу ' + code + '…')
+                const list = await lookupBarcode(code)
+                if (list.length) p.onFound(list)
+                else { setState('error'); setMsg('Не найдено: ' + code) }
+              }}
+            >
+              Найти
+            </button>
+          </div>
+          <button className="btn btn--ghost btn--full" onClick={p.onManual}>Ввести КБЖУ вручную</button>
+        </div>
+      }
+    >
+      <div style={{ borderRadius: 18, overflow: 'hidden', background: '#000', aspectRatio: '3 / 4', position: 'relative' }}>
+        <video ref={video} muted playsInline style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+        <div style={{
+          position: 'absolute', inset: '22% 12%', border: '2px solid rgba(255,255,255,.85)',
+          borderRadius: 16, boxShadow: '0 0 0 999px rgba(0,0,0,.28)',
+        }} />
+      </div>
+      <p className="muted" style={{ margin: '10px 0 0', fontSize: 12.5 }}>
+        {state === 'starting' ? 'Включаю камеру…' : state === 'live' ? 'Наведите на штрихкод' : state === 'searching' ? msg : msg}
+      </p>
+    </Sheet>
+  )
+}

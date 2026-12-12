@@ -1,0 +1,274 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+import { numText, parseNum, type Macros } from './lib/calc'
+
+/* ---------- иконки ---------- */
+export const Icon = {
+  scan: (p: { size?: number }) => (
+    <svg width={p.size ?? 22} height={p.size ?? 22} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M3 8V5.5A2.5 2.5 0 0 1 5.5 3H8M16 3h2.5A2.5 2.5 0 0 1 21 5.5V8M21 16v2.5a2.5 2.5 0 0 1-2.5 2.5H16M8 21H5.5A2.5 2.5 0 0 1 3 18.5V16M3 12h18" />
+    </svg>
+  ),
+  dish: (p: { size?: number }) => (
+    <svg width={p.size ?? 22} height={p.size ?? 22} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M3 11h18M5 11a7 7 0 0 1 14 0M2 15h20M2 19h20" />
+    </svg>
+  ),
+  book: (p: { size?: number }) => (
+    <svg width={p.size ?? 22} height={p.size ?? 22} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20M4 19.5V5.5A2.5 2.5 0 0 1 6.5 3H20v14H6.5A2.5 2.5 0 0 0 4 19.5Z" />
+    </svg>
+  ),
+  search: (p: { size?: number }) => (
+    <svg width={p.size ?? 18} height={p.size ?? 18} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+      <circle cx="11" cy="11" r="7" />
+      <path d="m20 20-3.5-3.5" />
+    </svg>
+  ),
+  plus: (p: { size?: number }) => (
+    <svg width={p.size ?? 20} height={p.size ?? 20} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+      <path d="M12 5v14M5 12h14" />
+    </svg>
+  ),
+  minus: (p: { size?: number }) => (
+    <svg width={p.size ?? 20} height={p.size ?? 20} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+      <path d="M5 12h14" />
+    </svg>
+  ),
+  close: (p: { size?: number }) => (
+    <svg width={p.size ?? 20} height={p.size ?? 20} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+      <path d="M6 6l12 12M18 6L6 18" />
+    </svg>
+  ),
+  trash: (p: { size?: number }) => (
+    <svg width={p.size ?? 20} height={p.size ?? 20} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M4 7h16M10 4h4M6 7l1 13h10l1-13M10 11v5M14 11v5" />
+    </svg>
+  ),
+  star: (p: { size?: number; filled?: boolean }) => (
+    <svg width={p.size ?? 26} height={p.size ?? 26} viewBox="0 0 24 24" fill={p.filled ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <path d="m12 3.5 2.6 5.4 5.9.8-4.3 4.2 1.1 6-5.3-2.9-5.3 2.9 1.1-6L3.5 9.7l5.9-.8z" />
+    </svg>
+  ),
+  gear: (p: { size?: number }) => (
+    <svg width={p.size ?? 20} height={p.size ?? 20} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="12" cy="12" r="3" />
+      <path d="M12 2.5v2.2M12 19.3v2.2M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6" />
+    </svg>
+  ),
+  check: (p: { size?: number }) => (
+    <svg width={p.size ?? 20} height={p.size ?? 20} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+      <path d="m4 12.5 5 5L20 6.5" />
+    </svg>
+  ),
+}
+
+/* ---------- степпер с вводом ---------- */
+export function Stepper(p: {
+  value: number
+  onChange: (v: number) => void
+  step?: number
+  min?: number
+  unit?: string
+  ariaLabel?: string
+}) {
+  const { value, onChange, step = 10, min = 0, unit = 'г' } = p
+  const [text, setText] = useState(numText(value))
+  const [focus, setFocus] = useState(false)
+
+  useEffect(() => {
+    if (!focus) setText(numText(value))
+  }, [value, focus])
+
+  const commit = (raw: string) => {
+    const n = parseNum(raw)
+    onChange(Number.isFinite(n) && n >= min ? n : min)
+  }
+
+  return (
+    <div className="stepper">
+      <button type="button" aria-label="Уменьшить" onClick={() => onChange(Math.max(min, value - step))}>
+        <Icon.minus size={17} />
+      </button>
+      <input
+        inputMode="decimal"
+        aria-label={p.ariaLabel ?? 'Вес'}
+        value={text}
+        onFocus={() => setFocus(true)}
+        onBlur={(e) => { setFocus(false); commit(e.target.value) }}
+        onChange={(e) => {
+          setText(e.target.value)
+          const n = parseNum(e.target.value)
+          if (Number.isFinite(n) && n >= min) onChange(n)
+        }}
+        onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}
+      />
+      <span className="stepper__unit">{unit}</span>
+      <button type="button" aria-label="Увеличить" onClick={() => onChange(value + step)}>
+        <Icon.plus size={17} />
+      </button>
+    </div>
+  )
+}
+
+/* ---------- свайп-удаление ---------- */
+export function SwipeRow(p: { children: ReactNode; onDelete: () => void }) {
+  const [dx, setDx] = useState(0)
+  const start = useRef<{ x: number; y: number; open: boolean } | null>(null)
+
+  const W = 96
+  const clamp = (v: number) => Math.max(-W, Math.min(0, v))
+
+  return (
+    <div className="swipe">
+      <button className="swipe__action" style={{ display: dx < 0 ? 'grid' : 'none' }} onClick={p.onDelete}>
+        <Icon.trash size={18} />
+        Удалить
+      </button>
+      <div
+        className="swipe__body"
+        style={{ transform: `translateX(${dx}px)`, transition: start.current ? 'none' : undefined }}
+        onPointerDown={(e) => {
+          start.current = { x: e.clientX, y: e.clientY, open: dx < 0 }
+          ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
+        }}
+        onPointerMove={(e) => {
+          const s = start.current
+          if (!s) return
+          const ddx = e.clientX - s.x
+          const ddy = e.clientY - s.y
+          if (Math.abs(ddy) > Math.abs(ddx) + 6) return
+          setDx(clamp((s.open ? -W : 0) + ddx))
+        }}
+        onPointerUp={() => {
+          setDx((d) => (d < -W / 2 ? -W : 0))
+          start.current = null
+        }}
+        onPointerCancel={() => { setDx(0); start.current = null }}
+      >
+        {p.children}
+      </div>
+    </div>
+  )
+}
+
+/* ---------- шторка ---------- */
+export function Sheet(p: { title: string; onClose: () => void; children: ReactNode; foot?: ReactNode }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') p.onClose() }
+    document.addEventListener('keydown', onKey)
+    const prev = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => { document.removeEventListener('keydown', onKey); document.body.style.overflow = prev }
+  }, [p])
+
+  return createPortal(
+    <>
+      <div className="sheet-backdrop" onClick={p.onClose} />
+      <div className="sheet" role="dialog" aria-modal="true" aria-label={p.title}>
+        <div className="sheet__grip" />
+        <div className="sheet__head">
+          <h2 className="sheet__title">{p.title}</h2>
+          <button className="icon-btn" onClick={p.onClose} aria-label="Закрыть"><Icon.close size={18} /></button>
+        </div>
+        <div className="sheet__body">{p.children}</div>
+        {p.foot && <div className="sheet__foot">{p.foot}</div>}
+      </div>
+    </>,
+    document.body,
+  )
+}
+
+/* ---------- тосты ---------- */
+export type Toast = { id: string; text: string; action?: { label: string; run: () => void } }
+
+export function Toasts(p: { items: Toast[]; onDone: (id: string) => void }) {
+  useEffect(() => {
+    const timers = p.items.map((t) => setTimeout(() => p.onDone(t.id), 5000))
+    return () => timers.forEach(clearTimeout)
+  }, [p.items, p.onDone])
+
+  return (
+    <div className="toasts" aria-live="polite">
+      {p.items.map((t) => (
+        <div className="toast" key={t.id}>
+          <span>{t.text}</span>
+          {t.action && (
+            <button onClick={() => { t.action!.run(); p.onDone(t.id) }}>{t.action.label}</button>
+          )}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/* ---------- звёзды ---------- */
+export function Stars(p: { value: number; onChange?: (v: 1 | 2 | 3 | 4 | 5) => void; size?: number }) {
+  return (
+    <div className="stars" role={p.onChange ? 'radiogroup' : undefined} aria-label="Оценка">
+      {[1, 2, 3, 4, 5].map((n) => (
+        <button
+          key={n}
+          type="button"
+          className={'star' + (n <= p.value ? ' is-on' : '')}
+          aria-label={`${n} из 5`}
+          aria-checked={p.value === n}
+          role={p.onChange ? 'radio' : undefined}
+          disabled={!p.onChange}
+          onClick={() => p.onChange?.(n as 1 | 2 | 3 | 4 | 5)}
+        >
+          <Icon.star size={p.size ?? 24} filled={n <= p.value} />
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/* ---------- блок итогов ---------- */
+export function Totals(p: { per100: Macros | null; total: Macros; weight: number; unit?: string }) {
+  const f = (n: number, d = 0) => n.toFixed(d).replace('.', ',')
+  const a = p.per100
+  return (
+    <div className="totals">
+      <div className="totals__hero">
+        <b>{a ? f(a.kcal) : '—'}</b>
+        <span>ккал / 100 г</span>
+      </div>
+      <div className="totals__grid">
+        <div className="totals__cell">
+          <b>{f(p.total.kcal)}</b>
+          <span>ККАЛ ВСЕГО</span>
+        </div>
+        <div className="totals__cell">
+          <b style={{ color: 'var(--p)' }}>{f(p.total.protein, 1)}</b>
+          <span>БЕЛКИ</span>
+        </div>
+        <div className="totals__cell">
+          <b style={{ color: 'var(--f)' }}>{f(p.total.fat, 1)}</b>
+          <span>ЖИРЫ</span>
+        </div>
+        <div className="totals__cell">
+          <b style={{ color: 'var(--c)' }}>{f(p.total.carbs, 1)}</b>
+          <span>УГЛЕВ.</span>
+        </div>
+      </div>
+      <div className="row" style={{ marginTop: 10, gap: 6, flexWrap: 'wrap' }}>
+        <span className="chip">{f(p.weight)} г{p.unit ? ' ' + p.unit : ''}</span>
+        {p.total.fiber !== undefined && <span className="chip">Клетчатка {f(p.total.fiber, 1)}</span>}
+        {p.total.salt !== undefined && <span className="chip">Соль {f(p.total.salt, 2)}</span>}
+        {p.total.satFat !== undefined && <span className="chip">Насыщ. жиры {f(p.total.satFat, 1)}</span>}
+      </div>
+    </div>
+  )
+}
+
+export function Empty(p: { title: string; text: string; icon?: ReactNode; action?: ReactNode }) {
+  return (
+    <div className="empty">
+      {p.icon && <div className="empty__icon">{p.icon}</div>}
+      <div className="empty__title">{p.title}</div>
+      <div className="empty__text">{p.text}</div>
+      {p.action}
+    </div>
+  )
+}
