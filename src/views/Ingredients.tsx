@@ -24,7 +24,7 @@ export default function IngredientsView({ toast, onAddToDish, onOpenSettings }: 
   const [baseOpen, setBaseOpen] = useState(false)
 
   const mine = useMemo(() => ingredients.filter((i) => i.source !== 'base'), [ingredients])
-  const baseAll = useMemo(() => searchBase('', 200), [])
+  const baseAll = useMemo(() => searchBase('', 500), [])
   const searching = !!q.trim()
   const local = useMemo(() => {
     if (!searching) return mine
