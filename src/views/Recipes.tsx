@@ -1,0 +1,235 @@
+import { useMemo, useState } from 'react'
+import { uid, useStore } from '../lib/store'
+import { dishTotals, dishWeight, numText, parseNum, per100, roundAll, type Dish } from '../lib/calc'
+import { Empty, Icon, Sheet, Stars, Totals } from '../ui'
+import type { ToastApi } from '../App'
+
+export default function RecipesView(p: { toast: ToastApi }) {
+  const { recipes, byId, updateRecipe, saveRecipe, removeRecipe } = useStore()
+  const [q, setQ] = useState('')
+  const [sort, setSort] = useState<'new' | 'rating'>('new')
+  const [open, setOpen] = useState<Dish | null>(null)
+
+  const list = useMemo(() => {
+    const s = q.trim().toLowerCase()
+    const found = recipes.filter(
+      (r) => !s || r.name.toLowerCase().includes(s) || r.notes.toLowerCase().includes(s),
+    )
+    return [...found].sort((a, b) =>
+      sort === 'rating' ? b.rating - a.rating || b.updated - a.updated : b.updated - a.updated,
+    )
+  }, [recipes, q, sort])
+
+  return (
+    <>
+      <header className="topbar">
+        <div>
+          <h1 className="topbar__title">Рецепты</h1>
+          <p className="topbar__sub">{recipes.length} сохранено</p>
+        </div>
+      </header>
+
+      <div className="view" style={{ paddingTop: 0 }}>
+        <div className="search">
+          <Icon.search />
+          <input
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Поиск по названию и заметкам"
+            aria-label="Поиск рецепта"
+          />
+        </div>
+
+        <div className="segmented" role="group" aria-label="Сортировка">
+          <button aria-pressed={sort === 'new'} onClick={() => setSort('new')}>Сначала новые</button>
+          <button aria-pressed={sort === 'rating'} onClick={() => setSort('rating')}>По оценке</button>
+        </div>
+
+        {list.length === 0 ? (
+          <Empty
+            title={recipes.length ? 'Ничего не нашлось' : 'Книга пока пуста'}
+            text={
+              recipes.length
+                ? 'Попробуйте другое слово.'
+                : 'Соберите блюдо во второй вкладке и нажмите «Объединить в блюдо» — оно появится здесь.'
+            }
+            icon={<Icon.book size={34} />}
+          />
+        ) : (
+          <div className="stack">
+            {list.map((r, i) => {
+              const byIdMap = byId
+              const total = dishTotals(r.items, byIdMap)
+              const w = dishWeight(r, r.items)
+              const p100 = per100(total, w)
+              return (
+                <button
+                  key={r.id}
+                  className="recipe"
+                  style={{ ['--i' as string]: i }}
+                  onClick={() => setOpen(r)}
+                >
+                  <div className="recipe__head">
+                    <div className="grow">
+                      <div className="recipe__name">{r.name || 'Без названия'}</div>
+                      <div className="item__meta" style={{ marginTop: 3 }}>
+                        {r.items.length} ингр. · {Math.round(w)} г · {Math.round(total.kcal)} ккал
+                        {p100 ? ` · ${Math.round(p100.kcal)}/100 г` : ''}
+                      </div>
+                    </div>
+                    <span className="recipe__date">{fmtDate(r.updated)}</span>
+                  </div>
+                  <div className="row" style={{ marginTop: 8, gap: 4 }}>
+                    <Stars value={r.rating} size={17} />
+                  </div>
+                  {r.notes && <div className="recipe__notes">{r.notes}</div>}
+                </button>
+              )
+            })}
+          </div>
+        )}
+      </div>
+
+      {open && (
+        <RecipeSheet
+          dish={open}
+          onClose={() => setOpen(null)}
+           onRate={(rating) => {
+            updateRecipe({ ...open, rating, updated: open.updated })
+            setOpen({ ...open, rating })
+          }}
+          onSave={(patch, asNew) => {
+            if (asNew) {
+              saveRecipe({ ...open, ...patch, id: uid(), created: Date.now(), updated: Date.now(), rating: 0 })
+              p.toast.push({ text: 'Сохранено как новый рецепт' })
+            } else {
+              updateRecipe({ ...open, ...patch, updated: Date.now() })
+              p.toast.push({ text: 'Рецепт обновлён' })
+            }
+            setOpen(null)
+          }}
+          onDelete={() => {
+            removeRecipe(open.id)
+            p.toast.push({ text: `«${open.name}» удалён` })
+            setOpen(null)
+          }}
+        />
+      )}
+    </>
+  )
+}
+
+function RecipeSheet(p: {
+  dish: Dish
+  onClose: () => void
+  onRate: (v: 1 | 2 | 3 | 4 | 5) => void
+  onSave: (patch: Partial<Dish>, asNew: boolean) => void
+  onDelete: () => void
+}) {
+  const { byId } = useStore()
+  const [name, setName] = useState(p.dish.name)
+  const [notes, setNotes] = useState(p.dish.notes)
+  const [weight, setWeight] = useState(p.dish.weightOverride)
+  const [portions, setPortions] = useState(p.dish.portions)
+
+  const total = roundAll(dishTotals(p.dish.items, byId))
+  const w = weight && weight > 0 ? weight : dishWeight(p.dish, p.dish.items)
+  const p100 = per100(total, w)
+
+  return (
+    <Sheet
+      title="Рецепт"
+      onClose={p.onClose}
+      foot={
+        <div className="stack" style={{ gap: 8 }}>
+          <button className="btn btn--full" onClick={() => p.onSave({ name: name.trim() || 'Без названия', notes, weightOverride: weight, portions }, false)}>
+            Сохранить изменения
+          </button>
+          <button className="btn btn--ghost btn--full" style={{ minHeight: 46 }} onClick={() => p.onSave({ name: name.trim() || 'Без названия', notes, weightOverride: weight, portions }, true)}>
+            Сохранить как новый
+          </button>
+          <button className="btn btn--danger btn--full" style={{ minHeight: 46 }} onClick={p.onDelete}>
+            <Icon.trash size={17} /> Удалить рецепт
+          </button>
+        </div>
+      }
+    >
+      <div className="stack">
+        <label className="field">
+          <span className="label">Название</span>
+          <input className="input" value={name} onChange={(e) => setName(e.target.value)} />
+        </label>
+
+        <div>
+          <span className="label">Оценка</span>
+          <Stars value={p.dish.rating} onChange={p.onRate} />
+        </div>
+
+        <Totals per100={p100} total={total} weight={w} />
+
+        <div className="row" style={{ gap: 10, alignItems: 'flex-end' }}>
+          <label className="field grow">
+            <span className="label">Итоговый вес</span>
+            <input
+              className="input input--num"
+              inputMode="decimal"
+              placeholder={String(Math.round(dishWeight(p.dish, p.dish.items)))}
+              value={weight != null ? numText(weight) : ''}
+              onChange={(e) => {
+                const n = parseNum(e.target.value)
+                setWeight(e.target.value.trim() === '' || !Number.isFinite(n) ? undefined : n)
+              }}
+            />
+          </label>
+          <label className="field" style={{ width: 110 }}>
+            <span className="label">Порций</span>
+            <input
+              className="input input--num"
+              inputMode="numeric"
+              value={portions}
+              onChange={(e) => {
+                const n = Math.round(parseNum(e.target.value))
+                setPortions(Number.isFinite(n) && n > 0 ? n : 1)
+              }}
+            />
+          </label>
+        </div>
+
+        <div>
+          <span className="label">Состав</span>
+          <div className="list">
+            {p.dish.items.map((it, i) => {
+              const ing = byId.get(it.ingredientId)
+              if (!ing) return null
+              return (
+                <div className="item" key={i} style={{ ['--i' as string]: i }}>
+                  <div className="grow">
+                    <div className="item__name">{ing.name}</div>
+                    <div className="item__meta">{Math.round(ing.kcal)} ккал/100 г</div>
+                  </div>
+                  <span className="chip">{it.grams} г</span>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+
+        <label className="field">
+          <span className="label">Заметки</span>
+          <textarea
+            className="input"
+            value={notes}
+            placeholder="Как готовили, что изменить в следующий раз"
+            onChange={(e) => setNotes(e.target.value)}
+          />
+        </label>
+      </div>
+    </Sheet>
+  )
+}
+
+const MONTHS = ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек']
+export function fmtDate(ts: number) {
+  const d = new Date(ts)
+  return `${d.getDate()} ${MONTHS[d.getMonth()]}`
+}

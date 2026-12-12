@@ -1,0 +1,113 @@
+import { useEffect, useMemo, useState, type JSX } from 'react'
+import { useStore, type Scheme, type ThemeId } from './lib/store'
+import type { Ingredient } from './lib/calc'
+import { Icon, Toasts, type Toast } from './ui'
+import IngredientsView from './views/Ingredients'
+import DishView from './views/Dish'
+import RecipesView from './views/Recipes'
+import SettingsSheet from './views/Settings'
+
+export type Tab = 'ingredients' | 'dish' | 'recipes'
+export type ToastApi = { push: (t: Omit<Toast, 'id'>) => void; remove: (id: string) => void }
+
+const TABS: { id: Tab; label: string; icon: (p: { size?: number }) => JSX.Element }[] = [
+  { id: 'ingredients', label: 'Продукты', icon: Icon.scan },
+  { id: 'dish', label: 'Блюдо', icon: Icon.dish },
+  { id: 'recipes', label: 'Рецепты', icon: Icon.book },
+]
+
+export default function App() {
+  const { settings, setSettings, activeDish, addItemToDish, patchDish } = useStore()
+  const [tab, setTab] = useState<Tab>('dish')
+  const [toasts, setToasts] = useState<Toast[]>([])
+  const [settingsOpen, setSettingsOpen] = useState(false)
+
+  const systemDark = useSystemDark()
+  const scheme: 'light' | 'dark' =
+    settings.scheme === 'auto' ? (systemDark ? 'dark' : 'light') : settings.scheme
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = settings.theme
+    document.documentElement.dataset.scheme = scheme
+    const meta = document.querySelector('meta[name="theme-color"]')
+    const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()
+    if (meta && bg) meta.setAttribute('content', bg)
+  }, [settings.theme, scheme])
+
+  const toastApi = useMemo<ToastApi>(
+    () => ({
+      push: (t) => setToasts((cur) => [...cur, { ...t, id: Math.random().toString(36).slice(2) }]),
+      remove: (id) => setToasts((cur) => cur.filter((x) => x.id !== id)),
+    }),
+    [],
+  )
+
+  return (
+    <div className="app">
+      {tab === 'ingredients' && (
+        <IngredientsView
+          toast={toastApi}
+          onAddToDish={(ing: Ingredient, grams: number) => {
+            if (!activeDish) return
+            const had = activeDish.items.find((it) => it.ingredientId === ing.id)
+            const before = activeDish.items
+            addItemToDish(activeDish.id, ing.id, grams)
+            toastApi.push(
+              had
+                ? {
+                    text: `«${ing.name}» суммирован — стало ${had.grams + grams} г`,
+                    action: { label: 'Вернуть', run: () => patchDish(activeDish.id, { items: before }) },
+                  }
+                : { text: `${ing.name} · ${grams} г → «${activeDish.name}»` },
+            )
+            setTab('dish')
+          }}
+        />
+      )}
+      {tab === 'dish' && <DishView toast={toastApi} onOpenSettings={() => setSettingsOpen(true)} />}
+      {tab === 'recipes' && <RecipesView toast={toastApi} />}
+
+      <nav className="tabbar" aria-label="Разделы">
+        <div className="tabbar__inner">
+          {TABS.map((t) => (
+            <button
+              key={t.id}
+              className="tab"
+              aria-selected={tab === t.id}
+              role="tab"
+              onClick={() => setTab(t.id)}
+            >
+              <t.icon size={21} />
+              {t.label}
+            </button>
+          ))}
+        </div>
+      </nav>
+
+      <Toasts items={toasts} onDone={toastApi.remove} />
+
+      {settingsOpen && (
+        <SettingsSheet
+          theme={settings.theme}
+          scheme={settings.scheme}
+          onTheme={(theme: ThemeId) => setSettings({ ...settings, theme })}
+          onScheme={(s: Scheme) => setSettings({ ...settings, scheme: s })}
+          onClose={() => setSettingsOpen(false)}
+        />
+      )}
+    </div>
+  )
+}
+
+function useSystemDark() {
+  const [dark, setDark] = useState(
+    () => typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches,
+  )
+  useEffect(() => {
+    const mq = window.matchMedia('(prefers-color-scheme: dark)')
+    const on = (e: MediaQueryListEvent) => setDark(e.matches)
+    mq.addEventListener('change', on)
+    return () => mq.removeEventListener('change', on)
+  }, [])
+  return dark
+}
