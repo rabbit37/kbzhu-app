@@ -1,13 +1,11 @@
 import { useMemo, useState } from 'react'
-import { useStore } from '../lib/store'
-import {
-  dishTotals, dishWeight, numText, parseNum, per100, roundAll, type Dish,
-} from '../lib/calc'
+import { uid, useStore } from '../lib/store'
+import { dishTotals, dishWeight, numText, parseNum, per100, roundAll, type Dish } from '../lib/calc'
 import { Empty, Icon, Sheet, Stars, Totals } from '../ui'
 import type { ToastApi } from '../App'
 
 export default function RecipesView(p: { toast: ToastApi }) {
-  const { recipes, byId, updateRecipe, removeRecipe } = useStore()
+  const { recipes, byId, updateRecipe, saveRecipe, removeRecipe } = useStore()
   const [q, setQ] = useState('')
   const [sort, setSort] = useState<'new' | 'rating'>('new')
   const [open, setOpen] = useState<Dish | null>(null)
@@ -96,13 +94,18 @@ export default function RecipesView(p: { toast: ToastApi }) {
         <RecipeSheet
           dish={open}
           onClose={() => setOpen(null)}
-          onRate={(rating) => {
+           onRate={(rating) => {
             updateRecipe({ ...open, rating, updated: open.updated })
             setOpen({ ...open, rating })
           }}
-          onSave={(patch) => {
-            updateRecipe({ ...open, ...patch, updated: Date.now() })
-            p.toast.push({ text: 'Рецепт обновлён' })
+          onSave={(patch, asNew) => {
+            if (asNew) {
+              saveRecipe({ ...open, ...patch, id: uid(), created: Date.now(), updated: Date.now(), rating: 0 })
+              p.toast.push({ text: 'Сохранено как новый рецепт' })
+            } else {
+              updateRecipe({ ...open, ...patch, updated: Date.now() })
+              p.toast.push({ text: 'Рецепт обновлён' })
+            }
             setOpen(null)
           }}
           onDelete={() => {
@@ -120,7 +123,7 @@ function RecipeSheet(p: {
   dish: Dish
   onClose: () => void
   onRate: (v: 1 | 2 | 3 | 4 | 5) => void
-  onSave: (patch: Partial<Dish>) => void
+  onSave: (patch: Partial<Dish>, asNew: boolean) => void
   onDelete: () => void
 }) {
   const { byId } = useStore()
@@ -139,8 +142,11 @@ function RecipeSheet(p: {
       onClose={p.onClose}
       foot={
         <div className="stack" style={{ gap: 8 }}>
-          <button className="btn btn--full" onClick={() => p.onSave({ name: name.trim() || 'Без названия', notes, weightOverride: weight, portions })}>
+          <button className="btn btn--full" onClick={() => p.onSave({ name: name.trim() || 'Без названия', notes, weightOverride: weight, portions }, false)}>
             Сохранить изменения
+          </button>
+          <button className="btn btn--ghost btn--full" style={{ minHeight: 46 }} onClick={() => p.onSave({ name: name.trim() || 'Без названия', notes, weightOverride: weight, portions }, true)}>
+            Сохранить как новый
           </button>
           <button className="btn btn--danger btn--full" style={{ minHeight: 46 }} onClick={p.onDelete}>
             <Icon.trash size={17} /> Удалить рецепт

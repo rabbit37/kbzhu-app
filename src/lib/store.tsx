@@ -81,14 +81,19 @@ export function Store({ children }: { children: ReactNode }) {
         if (saved) {
           // база могла расшириться: докидываем новые продукты, сохраняем правки и «мои»
           const mine = saved.ingredients.filter((i) => i.source !== 'base')
-          const editedBase = saved.ingredients.filter(
-            (i) => i.source === 'base' && i.created > 0,
-          )
-          const editedIds = new Set(editedBase.map((i) => i.id))
+          // правленые базовые: дубли с одинаковым названием (старый баг с новым id) схлопываем
+          const editedByName = new Map<string, Ingredient>()
+          for (const i of saved.ingredients) {
+            if (i.source !== 'base') continue
+            const prev = editedByName.get(i.name)
+            if (!prev || i.created > prev.created) editedByName.set(i.name, i)
+          }
+          const editedBase = [...editedByName.values()].filter((i) => i.created > 0)
+          const editedNames = new Set(editedBase.map((i) => i.name))
           const dishes = saved.dishes?.length ? saved.dishes : [newDraft()]
           setState({
             ingredients: [
-              ...BASE_INGREDIENTS.filter((b) => !editedIds.has(b.id)).map((b) => ({ ...b })),
+              ...BASE_INGREDIENTS.filter((b) => !editedNames.has(b.name)).map((b) => ({ ...b })),
               ...editedBase,
               ...mine,
             ],

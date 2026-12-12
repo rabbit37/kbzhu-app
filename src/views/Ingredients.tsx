@@ -210,11 +210,12 @@ function ProductSheet(p: {
           <button
             className="btn grow"
             onClick={() => {
-              const ing: Ingredient = { ...draft, unverified: false, id: exists ? draft.id : uid(), created: Date.now() }
-              if (draft.source === 'off') ing.source = 'off'
-              if (exists) updateIngredient(ing)
-              else addIngredient(ing)
-              p.onAdd(ing, grams, true)
+              // id стабилен: иначе повторное добавление базового продукта плодило копии и ломало суммирование
+              const ing: Ingredient = { ...draft, unverified: false, created: Date.now() }
+              const changed = JSON.stringify(draft) !== JSON.stringify(p.ing)
+              if (exists || changed) updateIngredient(ing)
+              else if (draft.source !== 'base') addIngredient(ing)
+              p.onAdd(ing, grams, exists || changed)
             }}
           >
             В блюдо

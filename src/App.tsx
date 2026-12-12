@@ -17,7 +17,7 @@ const TABS: { id: Tab; label: string; icon: (p: { size?: number }) => JSX.Elemen
 ]
 
 export default function App() {
-  const { settings, setSettings, activeDish, addItemToDish } = useStore()
+  const { settings, setSettings, activeDish, addItemToDish, patchDish } = useStore()
   const [tab, setTab] = useState<Tab>('dish')
   const [toasts, setToasts] = useState<Toast[]>([])
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -49,8 +49,17 @@ export default function App() {
           toast={toastApi}
           onAddToDish={(ing: Ingredient, grams: number) => {
             if (!activeDish) return
+            const had = activeDish.items.find((it) => it.ingredientId === ing.id)
+            const before = activeDish.items
             addItemToDish(activeDish.id, ing.id, grams)
-            toastApi.push({ text: `${ing.name} · ${grams} г → «${activeDish.name}»` })
+            toastApi.push(
+              had
+                ? {
+                    text: `«${ing.name}» суммирован — стало ${had.grams + grams} г`,
+                    action: { label: 'Вернуть', run: () => patchDish(activeDish.id, { items: before }) },
+                  }
+                : { text: `${ing.name} · ${grams} г → «${activeDish.name}»` },
+            )
             setTab('dish')
           }}
         />
