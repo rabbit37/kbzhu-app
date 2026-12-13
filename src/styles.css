@@ -64,6 +64,16 @@
   --glow-2: transparent;
 }
 
+/* п.6: колонка под модель — ширина задаёт поля/тап-зоны, не только max-width */
+[data-device="mini"]   { --app-w: 375px; }
+[data-device="pro"]    { --app-w: 390px; }
+[data-device="plus"]   { --app-w: 414px; }
+[data-device="promax"] { --app-w: 440px; }
+[data-device="pad"]    { --app-w: 480px; }
+/* A15 — 13 Pro, A18 Pro — 16 Pro Max; добавляем к ширине, когда она на границе */
+[data-chip="a15"]      { --app-w: 390px; }
+[data-chip="a18"]      { --app-w: 440px; }
+
 /* ---------- шрифты: только кириллица+латиница, поставляются с приложением ---------- */
 [data-font="inter"]    { --font-ui: var(--font-inter); --font-num: var(--font-inter); }
 [data-font="manrope"]  { --font-ui: var(--font-manrope); --font-num: var(--font-manrope); }
@@ -375,12 +385,13 @@ button { cursor: pointer; }
   justify-content: space-between;
   gap: 10px;
   padding: 8px var(--side) 12px;
-  /* тот же тон, что у фона: шапка не «белая полоса» над розовым.
-     Плотная заливка + hairline: при скролле край читается как шапка, а не как обрубок */
-  background: color-mix(in oklab, var(--bg) 94%, transparent);
-  backdrop-filter: blur(26px) saturate(155%);
-  -webkit-backdrop-filter: blur(26px) saturate(155%);
-  box-shadow: inset 0 -1px 0 color-mix(in oklab, var(--brd) 75%, transparent);
+  /* прозрачное стекло: шапка = фон + blur, без плотной заливки и без линии снизу.
+     при скролле контент проходит под ней и размывается, край растворяется маской */
+  background: color-mix(in oklab, var(--bg) 46%, transparent);
+  backdrop-filter: blur(24px) saturate(150%);
+  -webkit-backdrop-filter: blur(24px) saturate(150%);
+  -webkit-mask-image: linear-gradient(to bottom, #000 72%, rgba(0, 0, 0, .82) 92%, transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 72%, rgba(0, 0, 0, .82) 92%, transparent 100%);
 }
 
 .topbar__title {
@@ -778,6 +789,16 @@ textarea.input { padding: 12px 14px; min-height: 92px; resize: vertical; line-he
   background: var(--glass);
   transition: transform .26s var(--ease);
   will-change: transform;
+}
+
+/* сканер: кадр 3:4; если экран сильно ниже (ландшафт) — не выше, чем помещается */
+.scan-stage {
+  position: relative;
+  aspect-ratio: 3 / 4;
+  max-height: 52dvh;
+  border-radius: 18px;
+  overflow: hidden;
+  background: #000;
 }
 
 /* ============ итог ============ */

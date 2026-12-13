@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { numText, parseNum, roundAll, type Ingredient } from '../lib/calc'
+import { roundAll, type Ingredient } from '../lib/calc'
 import { searchBase } from '../lib/base'
 import { lookupBarcode, searchOff } from '../lib/off'
 import { uid, useStore } from '../lib/store'
-import { Icon, Sheet, Stepper, Totals } from '../ui'
+import { Icon, NumField, Sheet, Stepper, Totals } from '../ui'
 import type { ToastApi } from '../App'
 import { scale } from '../lib/calc'
 
@@ -51,7 +51,7 @@ function ProductRow({ r, i, fav, onPick, onFav, right }: {
 }
 
 export default function IngredientsView({ toast, onAddToDish, onOpenSettings }: Props) {
-  const { ingredients, byId, favorites, toggleFavorite } = useStore()
+  const { ingredients, byId, favorites, toggleFavorite, addIngredient } = useStore()
   const [q, setQ] = useState('')
   const [online, setOnline] = useState<'idle' | 'loading' | 'done' | 'error'>('idle')
   const [offResults, setOffResults] = useState<Ingredient[]>([])
@@ -166,7 +166,6 @@ export default function IngredientsView({ toast, onAddToDish, onOpenSettings }: 
                 fav={isFav(r.id)}
                 onPick={() => setPicked(r)}
                 onFav={() => toggleFavorite(r.id)}
-                right={<span className="chip">выбрать</span>}
               />
             ))}
           </div>
@@ -267,6 +266,7 @@ export default function IngredientsView({ toast, onAddToDish, onOpenSettings }: 
       )}
 
       {manualOpen && <ManualSheet onClose={() => setManualOpen(false)} onAdd={(ing, g, save) => {
+        addIngredient(ing)
         onAddToDish(ing, g)
         if (save) toast.push({ text: `«${ing.name}» сохранён в базу` })
         setManualOpen(false)
@@ -302,18 +302,7 @@ function ProductSheet(p: {
 
   const set = <K extends keyof Ingredient>(k: K, v: Ingredient[K]) => setDraft((d) => ({ ...d, [k]: v }))
   const numField = (k: 'kcal' | 'protein' | 'fat' | 'carbs' | 'fiber' | 'salt' | 'satFat') => (
-    <label className="field grow">
-      <span className="label">{LABELS[k]}</span>
-      <input
-        className="input input--num"
-        inputMode="decimal"
-        value={numText(draft[k])}
-        onChange={(e) => {
-          const n = parseNum(e.target.value)
-          set(k, (Number.isFinite(n) && n >= 0 ? n : 0) as never)
-        }}
-      />
-    </label>
+    <NumField value={draft[k] ?? 0} label={LABELS[k]} onChange={(n) => set(k, n as never)} />
   )
 
   const preview = roundAll(scale(draft, grams))
@@ -408,18 +397,7 @@ function ManualSheet(p: {
 
   const set = <K extends keyof Ingredient>(k: K, v: Ingredient[K]) => setDraft((d) => ({ ...d, [k]: v }))
   const numField = (k: 'kcal' | 'protein' | 'fat' | 'carbs' | 'fiber' | 'salt' | 'satFat') => (
-    <label className="field grow">
-      <span className="label">{LABELS[k]}</span>
-      <input
-        className="input input--num"
-        inputMode="decimal"
-        value={numText(draft[k])}
-        onChange={(e) => {
-          const n = parseNum(e.target.value)
-          set(k, (Number.isFinite(n) && n >= 0 ? n : 0) as never)
-        }}
-      />
-    </label>
+    <NumField value={draft[k] ?? 0} label={LABELS[k]} onChange={(n) => set(k, n as never)} />
   )
 
   return (
@@ -485,6 +463,15 @@ function ScanSheet(p: {
   const [state, setState] = useState<'starting' | 'live' | 'error' | 'searching'>('starting')
   const [msg, setMsg] = useState('')
   const [code, setCode] = useState('')
+
+/* п.10: в ландшафте ролик «ложится» и штрихкод не поймать — держим портрет, пока открыт сканер.
+   lock() работает только в PWA/fullscreen; в Safari откатываемся на CSS-наклон (ниже) */
+  useEffect(() => {
+    const so = screen.orientation as (ScreenOrientation & { lock?: (o: string) => Promise<void> }) | undefined
+    let locked = false
+    void so?.lock?.('portrait').then(() => { locked = true }).catch(() => { /* нет поддержки/не fullscreen */ })
+    return () => { if (locked) { try { so?.unlock() } catch { /* ignore */ } } }
+  }, [])
 
   useEffect(() => {
     let stop = () => {}
@@ -570,7 +557,7 @@ function ScanSheet(p: {
         </div>
       }
     >
-      <div style={{ borderRadius: 18, overflow: 'hidden', background: '#000', aspectRatio: '3 / 4', position: 'relative' }}>
+      <div className="scan-stage">
         <video ref={video} muted playsInline style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
         <div style={{
           position: 'absolute', inset: '22% 12%', border: '2px solid rgba(255,255,255,.85)',

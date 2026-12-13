@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react'
 import { useStore } from '../lib/store'
 import {
-  cookedWeight, dishTotals, dishWeight, numText, one, parseNum, per100, perPortion,
+  cookedWeight, dishTotals, dishWeight, one, per100, perPortion,
   rawWeight, roundAll, yieldFactor, type DishItem,
 } from '../lib/calc'
-import { Empty, Icon, Sheet, Stepper, SwipeRow, Totals } from '../ui'
+import { Empty, Icon, NumField, Sheet, Stepper, SwipeRow, Totals } from '../ui'
 import type { ToastApi } from '../App'
 
 export default function DishView(p: { toast: ToastApi; onOpenSettings: () => void }) {
@@ -142,18 +142,7 @@ export default function DishView(p: { toast: ToastApi; onOpenSettings: () => voi
               <div className="row" style={{ gap: 10, alignItems: 'flex-end' }}>
                 <label className="field grow">
                   <span className="label">Итоговый вес блюда</span>
-                  <input
-                    className="input input--num"
-                    inputMode="decimal"
-                    placeholder={String(Math.round(cooked))}
-                    value={dish.weightOverride != null ? numText(dish.weightOverride) : ''}
-                    onChange={(e) => {
-                      const n = parseNum(e.target.value)
-                      patchDish(dish.id, {
-                        weightOverride: e.target.value.trim() === '' || !Number.isFinite(n) ? undefined : n,
-                      })
-                    }}
-                  />
+                  <NumField value={dish.weightOverride ?? 0} onChange={(n) => patchDish(dish.id, { weightOverride: n > 0 ? n : undefined })} placeholder={String(Math.round(cooked))} ariaLabel="Итоговый вес блюда" />
                 </label>
                 <span className="stepper__unit" style={{ paddingBottom: 15, fontSize: 13 }}>г</span>
               </div>
@@ -168,15 +157,7 @@ export default function DishView(p: { toast: ToastApi; onOpenSettings: () => voi
               <div className="row" style={{ gap: 10, alignItems: 'flex-end' }}>
                 <label className="field grow">
                   <span className="label">Порций</span>
-                  <input
-                    className="input input--num"
-                    inputMode="numeric"
-                    value={dish.portions}
-                    onChange={(e) => {
-                      const n = Math.round(parseNum(e.target.value))
-                      patchDish(dish.id, { portions: Number.isFinite(n) && n > 0 ? n : 1 })
-                    }}
-                  />
+                  <NumField value={dish.portions} ariaLabel="Порций" onChange={(n) => patchDish(dish.id, { portions: n >= 1 ? Math.round(n) : 1 })} />
                 </label>
                 <div className="grow">
                   <span className="label">Вес порции</span>

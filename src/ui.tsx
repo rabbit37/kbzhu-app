@@ -98,7 +98,8 @@ export function Stepper(p: {
         autoFocus={p.autoFocus}
         onFocus={(e) => {
           setFocus(true)
-          if (p.autoFocus) e.target.select()
+          // число сразу выделено: не надо целиться курсором, чтобы заменить 250 на 300
+          e.target.select()
         }}
         onBlur={(e) => { setFocus(false); commit(e.target.value) }}
         onChange={(e) => {
@@ -116,6 +117,56 @@ export function Stepper(p: {
   )
 }
 
+/* ---------- числовое поле ---------- */
+/** локальный текст, чтобы «10,» не превращалось в «10» посреди ввода; число уходит в onChange сразу */
+export function NumField(p: {
+  value: number
+  onChange: (n: number) => void
+  className?: string
+  label?: string
+  ariaLabel?: string
+  autoFocus?: boolean
+  placeholder?: string
+}) {
+  const [text, setText] = useState(() => numText(p.value))
+  const [focus, setFocus] = useState(false)
+  useEffect(() => {
+    if (!focus) setText(numText(p.value))
+  }, [p.value, focus])
+  const input = (
+    <input
+      className={p.className ?? 'input input--num'}
+      inputMode="decimal"
+      aria-label={p.ariaLabel ?? p.label}
+      aria-invalid={text !== '' && !Number.isFinite(parseNum(text)) || undefined}
+      value={text}
+      autoFocus={p.autoFocus}
+      placeholder={p.placeholder}
+      onFocus={(e) => { setFocus(true); e.target.select() }}
+      onBlur={(e) => {
+        setFocus(false)
+        const n = parseNum(e.target.value)
+        const v = Number.isFinite(n) && n >= 0 ? n : 0
+        p.onChange(v)
+        setText(numText(v))
+      }}
+      onChange={(e) => {
+        setText(e.target.value)
+        const n = parseNum(e.target.value)
+        if (e.target.value !== '' && Number.isFinite(n) && n >= 0) p.onChange(n)
+      }}
+      onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}
+    />
+  )
+  if (!p.label) return input
+  return (
+    <label className="field grow">
+      <span className="label">{p.label}</span>
+      {input}
+    </label>
+  )
+}
+
 /* ---------- свайп-удаление ---------- */
 export function SwipeRow(p: { children: ReactNode; onDelete: () => void }) {
   const [dx, setDx] = useState(0)
@@ -125,7 +176,7 @@ export function SwipeRow(p: { children: ReactNode; onDelete: () => void }) {
   const clamp = (v: number) => Math.max(-W, Math.min(0, v))
 
   return (
-    <div className="swipe">
+    <div className="swipe" style={dx < 0 ? { touchAction: 'none' } : undefined}>
       <button className="swipe__action" style={{ display: dx < 0 ? 'grid' : 'none' }} onClick={p.onDelete}>
         <Icon.trash size={18} />
         Удалить
@@ -134,15 +185,18 @@ export function SwipeRow(p: { children: ReactNode; onDelete: () => void }) {
         className="swipe__body"
         style={{ transform: `translateX(${dx}px)`, transition: start.current ? 'none' : undefined }}
         onPointerDown={(e) => {
+          if (e.pointerType === 'mouse' && e.button !== 0) return
           start.current = { x: e.clientX, y: e.clientY, open: dx < 0 }
-          ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
+          // захват указателя, иначе iOS/webkit теряет pointermove и строка «залипает»
+          try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId) } catch { /* старые движки */ }
         }}
         onPointerMove={(e) => {
           const s = start.current
           if (!s) return
           const ddx = e.clientX - s.x
           const ddy = e.clientY - s.y
-          if (Math.abs(ddy) > Math.abs(ddx) + 6) return
+          if (Math.abs(ddy) > Math.abs(ddx) + 6) { start.current = null; setDx(0); return }
+          // горизонтальный жест уже распознан — гасим вертикальный скролл под пальцем
           setDx(clamp((s.open ? -W : 0) + ddx))
         }}
         onPointerUp={() => {
@@ -150,6 +204,7 @@ export function SwipeRow(p: { children: ReactNode; onDelete: () => void }) {
           start.current = null
         }}
         onPointerCancel={() => { setDx(0); start.current = null }}
+        onLostPointerCapture={() => { start.current = null; setDx((d) => (d < -W / 2 ? -W : 0)) }}
       >
         {p.children}
       </div>

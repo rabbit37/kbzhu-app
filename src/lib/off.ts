@@ -27,10 +27,13 @@ function toIngredient(p: OffProduct, kind: 'search' | 'barcode'): Ingredient | n
   const name = (p.product_name_ru || p.product_name || '').trim()
   if (!name) return null
   const brand = Array.isArray(p.brands) ? p.brands[0] : p.brands?.split(',')[0]
+  // OFF-бренды хранятся как тег («xx:вкусвилл»); сырые теги не показываем
+  const clean = brand?.replace(/^([a-z]{2}):/i, '').trim() ?? ''
+  const cleanBrand = clean && !/^xx:/i.test(clean) ? clean : ''
   return {
     id: 'off:' + (p.code || Math.random().toString(36).slice(2)),
     name,
-    brand: brand?.replace(/^[a-z]{2}:/, '').trim() || undefined,
+    brand: cleanBrand || undefined,
     barcode: p.code || undefined,
     source: 'off',
     unverified: true, // краудсорсинг: пользователь обязан подтвердить
@@ -64,23 +67,28 @@ async function getJson(url: string) {
 
 /**
  * Новый поисковый API. Старый cgi/search.pl отдаёт 503 с 2025 года.
- * Несколько вариантов — пользователь выбирает сам.
+ * Несколько вариантов — пользователь выбирает сам: у разных производителей
+ * (и в сыром/готовом виде) КБЖУ разное, поэтому дедуп только по коду, а не по имени.
  */
 export async function searchOff(q: string, signal?: AbortSignal): Promise<Ingredient[]> {
   if (!q.trim()) return []
   void signal
   const url =
     'https://search.openfoodfacts.org/search' +
-    `?q=${encodeURIComponent(q.trim())}&page_size=24&fields=${FIELDS}`
+    `?q=${encodeURIComponent(q.trim())}&page_size=40&fields=${FIELDS}`
   const data = await getJson(url)
   const hits: OffProduct[] = data?.hits ?? []
-  const seen = new Set<string>()
   return hits
     .map((p) => toIngredient(p, 'search'))
     .filter((x): x is Ingredient => !!x)
     // пустые карточки (0 ккал и все макросы 0) — мусор краудсорсинга
     .filter((x) => !(x.kcal === 0 && x.protein === 0 && x.fat === 0 && x.carbs === 0))
-    .filter((x) => (seen.has(x.name.toLowerCase()) ? false : (seen.add(x.name.toLowerCase()), true)))
+    // брендовые варианты оставляем все (разное КБЖУ), но одинаковые
+    // строки без бренда — оставляем только первую
+    .filter((x, i, all) => {
+      if (x.brand) return true
+      return all.findIndex((y) => !y.brand && y.name.toLowerCase() === x.name.toLowerCase()) === i
+    })
 }
 
 /** По штрихкоду. Основной путь — v2/product, затем поисковый API по коду:

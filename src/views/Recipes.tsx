@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { uid, useStore } from '../lib/store'
-import { dishTotals, dishWeight, numText, one, parseNum, per100, roundAll, scale, type Dish, type DishItem } from '../lib/calc'
-import { Empty, Icon, Sheet, Stars, Stepper, Totals } from '../ui'
+import { dishTotals, dishWeight, numText, one, parseNum, per100, perPortion, roundAll, scale, type Dish, type DishItem } from '../lib/calc'
+import { Empty, Icon, NumField, Sheet, Stars, Stepper, Totals } from '../ui'
 import type { ToastApi } from '../App'
 
 export default function RecipesView(p: { toast: ToastApi; onOpenSettings: () => void }) {
@@ -140,6 +140,7 @@ function RecipeSheet(p: {
   const total = roundAll(dishTotals(items, byId))
   const w = weight && weight > 0 ? weight : dishWeight({ ...p.dish, items }, items)
   const p100 = per100(total, w)
+  const portion = perPortion(total, portions)
   const asked = parseNum(askGrams)
   const slice = p100 && Number.isFinite(asked) && asked > 0 ? scale(p100, asked) : null
   const changed = JSON.stringify(items) !== JSON.stringify(p.dish.items)
@@ -179,30 +180,30 @@ function RecipeSheet(p: {
         <div className="row" style={{ gap: 10, alignItems: 'flex-end' }}>
           <label className="field grow">
             <span className="label">Итоговый вес</span>
-            <input
-              className="input input--num"
-              inputMode="decimal"
+            <NumField
+              value={weight ?? 0}
               placeholder={String(Math.round(dishWeight({ ...p.dish, items }, items)))}
-              value={weight != null ? numText(weight) : ''}
-              onChange={(e) => {
-                const n = parseNum(e.target.value)
-                setWeight(e.target.value.trim() === '' || !Number.isFinite(n) ? undefined : n)
-              }}
+              ariaLabel="Итоговый вес"
+              onChange={(n) => setWeight(n > 0 ? n : undefined)}
             />
           </label>
           <label className="field" style={{ width: 110 }}>
             <span className="label">Порций</span>
-            <input
-              className="input input--num"
-              inputMode="numeric"
-              value={portions}
-              onChange={(e) => {
-                const n = Math.round(parseNum(e.target.value))
-                setPortions(Number.isFinite(n) && n > 0 ? n : 1)
-              }}
-            />
+            <NumField value={portions} ariaLabel="Порций" onChange={(n) => setPortions(n >= 1 ? Math.round(n) : 1)} />
           </label>
         </div>
+
+        {portions > 1 && portion && (
+          <div>
+            <span className="label">Одна порция · {Math.round(w / portions)} г</span>
+            <div className="totals__grid">
+              <div className="totals__cell"><b>{Math.round(portion.kcal)}</b><span>ККАЛ</span></div>
+              <div className="totals__cell"><b style={{ color: 'var(--p)' }}>{one(portion.protein)}</b><span>БЕЛКИ</span></div>
+              <div className="totals__cell"><b style={{ color: 'var(--f)' }}>{one(portion.fat)}</b><span>ЖИРЫ</span></div>
+              <div className="totals__cell"><b style={{ color: 'var(--c)' }}>{one(portion.carbs)}</b><span>УГЛЕВ.</span></div>
+            </div>
+          </div>
+        )}
 
         <div>
           <span className="label">Сколько грамм взвесили</span>

@@ -22,6 +22,22 @@ export default function App() {
   const [toasts, setToasts] = useState<Toast[]>([])
   const [settingsOpen, setSettingsOpen] = useState(false)
 
+  // п.6: подгонка под модель — узкая колонка на 13 Pro, широкая на 16 Pro Max.
+  // WebGL renderer даёт чип (A15/A18) — он и различает близкие по ширине модели
+  useEffect(() => {
+    const root = document.documentElement
+    const w = Math.min(window.innerWidth, window.screen.width)
+    root.dataset.device = w <= 375 ? 'mini' : w <= 400 ? 'pro' : w <= 420 ? 'plus' : w <= 440 ? 'promax' : 'pad'
+    let chip = ''
+    try {
+      const gl = document.createElement('canvas').getContext('webgl')
+      const info = gl?.getExtension('WEBGL_debug_renderer_info')
+      chip = String(info && gl?.getParameter(info.UNMASKED_RENDERER_WEBGL) || '')
+    } catch { /* приватный режим */ }
+    const m = chip.match(/Apple\s+(A\d+)/i)
+    if (m) root.dataset.chip = m[1].toLowerCase()
+  }, [])
+
   const systemDark = useSystemDark()
   const scheme: 'light' | 'dark' =
     settings.scheme === 'auto' ? (systemDark ? 'dark' : 'light') : settings.scheme
@@ -83,7 +99,11 @@ export default function App() {
               className="tab"
               aria-selected={tab === t.id}
               role="tab"
-              onClick={() => setTab(t.id)}
+              onClick={() => {
+                // повторный тап по своей вкладке возвращает список в начало (п.8)
+                if (tab === t.id) window.scrollTo({ top: 0, behavior: 'smooth' })
+                setTab(t.id)
+              }}
             >
               <t.icon size={21} />
               {t.label}
