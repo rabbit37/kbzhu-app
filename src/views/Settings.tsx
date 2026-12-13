@@ -1,3 +1,4 @@
+import { BASE_INGREDIENTS } from '../lib/base'
 import { useStore, type FontId, type Scheme, type ThemeId } from '../lib/store'
 import { Sheet } from '../ui'
 import type { ToastApi } from '../App'
@@ -142,7 +143,7 @@ export default function SettingsSheet(p: {
             Сбросить правки базы
           </button>
           <p className="muted" style={{ margin: '8px 0 0', fontSize: 11.5 }}>
-            Вернёт калорийность 89 базовых продуктов к исходной. Свои продукты и рецепты не
+            Вернёт калорийность {BASE_INGREDIENTS.length} базовых продуктов к исходной. Свои продукты и рецепты не
             удаляются. Все данные — только на этом устройстве.
           </p>
         </div>
