@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useStore } from '../lib/store'
 import {
   cookedWeight, dishTotals, dishWeight, one, per100, perPortion,
@@ -17,6 +17,8 @@ export default function DishView(p: { toast: ToastApi; onOpenSettings: () => voi
 
   const dish = activeDish
   const items = dish?.items ?? []
+  const dishesRef = useRef(dishes)
+  dishesRef.current = dishes
   const total = useMemo(() => dishTotals(items, byId), [items, byId])
 
   if (!dish) return null
@@ -29,7 +31,14 @@ export default function DishView(p: { toast: ToastApi; onOpenSettings: () => voi
   const portion = perPortion(total, dish.portions)
 
   const setItem = (idx: number, patch: Partial<DishItem>) =>
-    patchDish(dish.id, { items: items.map((it, i) => (i === idx ? { ...it, ...patch } : it)) })
+    patchDish(dish.id, {
+      items: items.map((it, i) => {
+        if (i !== idx) return it
+        const next = { ...it, ...patch }
+        if ('grams' in patch && patch.grams !== it.grams) delete next.cookedGrams
+        return next
+      }),
+    })
 
   const delItem = (idx: number) => {
     const gone = items[idx]
@@ -37,7 +46,16 @@ export default function DishView(p: { toast: ToastApi; onOpenSettings: () => voi
     patchDish(dish.id, { items: items.filter((_, i) => i !== idx) })
     p.toast.push({
       text: `Убрано: ${ing?.name ?? 'ингредиент'}`,
-      action: { label: 'Вернуть', run: () => patchDish(dish.id, { items: [...items] }) },
+      action: {
+        label: 'Вернуть',
+        run: () => {
+          const cur = dishesRef.current.find((d) => d.id === dish.id)?.items ?? []
+          if (cur.some((it) => it.ingredientId === gone.ingredientId)) return
+          const next = [...cur]
+          next.splice(Math.min(idx, next.length), 0, gone)
+          patchDish(dish.id, { items: next })
+        },
+      },
     })
   }
 
@@ -195,7 +213,14 @@ export default function DishView(p: { toast: ToastApi; onOpenSettings: () => voi
         <button
           className="btn btn--ghost btn--full"
           style={{ minHeight: 48 }}
-          onClick={() => { removeDish(dish.id); p.toast.push({ text: 'Блюдо удалено' }) }}
+          onClick={() => {
+            if (!confirm(`Удалить «${dish.name || 'Без названия'}»?`)) return
+            removeDish(dish.id)
+            p.toast.push({
+              text: 'Блюдо удалено',
+              action: { label: 'Вернуть', run: () => restoreDish(dish) },
+            })
+          }}
         >
           <Icon.trash size={17} /> Удалить блюдо
         </button>

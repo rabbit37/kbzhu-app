@@ -1,6 +1,6 @@
 import type { Ingredient } from './calc'
 
-const FIELDS = 'code,product_name,product_name_ru,brands,nutriments'
+const FIELDS = 'code,product_name,product_name_ru,brands,nutriments,serving_quantity'
 
 type OffProduct = {
   code?: string
@@ -8,6 +8,7 @@ type OffProduct = {
   product_name_ru?: string
   brands?: string | string[]
   nutriments?: Record<string, number | string | undefined>
+  serving_quantity?: number | string
 }
 
 const num = (v: unknown) => {
@@ -15,13 +16,18 @@ const num = (v: unknown) => {
   return Number.isFinite(n) ? n : undefined
 }
 
-/** OFF отдаёт значения на 100 г в *_100g, иногда только в _serving */
+/** OFF отдаёт значения на 100 г в *_100g, а *_serving — на порцию.
+ *  Порцию переводим в 100 г только при положительном serving_quantity (граммы):
+ *  без него *_serving не per-100g и брать их нельзя. */
 function toIngredient(p: OffProduct, kind: 'search' | 'barcode'): Ingredient | null {
   const n = p.nutriments ?? {}
-  const kj = num(n['energy-kj_100g']) ?? num(n['energy-kj_serving'])
+  const sq = num(p.serving_quantity)
+  const per100OfServing = (v: number | undefined) =>
+    v === undefined || sq === undefined || sq <= 0 ? undefined : (v * 100) / sq
+  const kj = num(n['energy-kj_100g']) ?? per100OfServing(num(n['energy-kj_serving']))
   const kcal =
     num(n['energy-kcal_100g']) ??
-    num(n['energy-kcal_serving']) ??
+    per100OfServing(num(n['energy-kcal_serving'])) ??
     (kj !== undefined ? kj / 4.184 : undefined)
   if (kcal === undefined) return null
   const name = (p.product_name_ru || p.product_name || '').trim()
@@ -38,9 +44,9 @@ function toIngredient(p: OffProduct, kind: 'search' | 'barcode'): Ingredient | n
     source: 'off',
     unverified: true, // краудсорсинг: пользователь обязан подтвердить
     kcal,
-    protein: num(n.proteins_100g) ?? num(n.proteins_serving) ?? 0,
-    fat: num(n.fat_100g) ?? num(n.fat_serving) ?? 0,
-    carbs: num(n.carbohydrates_100g) ?? num(n.carbohydrates_serving) ?? 0,
+    protein: num(n.proteins_100g) ?? per100OfServing(num(n.proteins_serving)) ?? 0,
+    fat: num(n.fat_100g) ?? per100OfServing(num(n.fat_serving)) ?? 0,
+    carbs: num(n.carbohydrates_100g) ?? per100OfServing(num(n.carbohydrates_serving)) ?? 0,
     fiber: num(n.fiber_100g),
     salt: num(n.salt_100g),
     satFat: num(n['saturated-fat_100g']),
@@ -51,9 +57,12 @@ function toIngredient(p: OffProduct, kind: 'search' | 'barcode'): Ingredient | n
 
 const TIMEOUT = 8000
 
-async function getJson(url: string) {
+async function getJson(url: string, signal?: AbortSignal) {
   const ctrl = new AbortController()
   const t = setTimeout(() => ctrl.abort(), TIMEOUT)
+  const onAbort = () => ctrl.abort()
+  if (signal?.aborted) ctrl.abort()
+  else signal?.addEventListener('abort', onAbort, { once: true })
   try {
     const r = await fetch(url, { signal: ctrl.signal, headers: { Accept: 'application/json' } })
     if (!r.ok) return null
@@ -62,6 +71,7 @@ async function getJson(url: string) {
     return null
   } finally {
     clearTimeout(t)
+    signal?.removeEventListener('abort', onAbort)
   }
 }
 
@@ -71,12 +81,12 @@ async function getJson(url: string) {
  * (и в сыром/готовом виде) КБЖУ разное, поэтому дедуп только по коду, а не по имени.
  */
 export async function searchOff(q: string, signal?: AbortSignal): Promise<Ingredient[]> {
-  if (!q.trim()) return []
-  void signal
+  if (!q.trim() || signal?.aborted) return []
   const url =
     'https://search.openfoodfacts.org/search' +
     `?q=${encodeURIComponent(q.trim())}&page_size=40&fields=${FIELDS}`
-  const data = await getJson(url)
+  const data = await getJson(url, signal)
+  if (signal?.aborted) return []
   const hits: OffProduct[] = data?.hits ?? []
   return hits
     .map((p) => toIngredient(p, 'search'))
@@ -93,9 +103,11 @@ export async function searchOff(q: string, signal?: AbortSignal): Promise<Ingred
 
 /** По штрихкоду. Основной путь — v2/product, затем поисковый API по коду:
  *  у части товаров карточка не отдаётся напрямую, но находится в индексе. */
-export async function lookupBarcode(code: string): Promise<Ingredient[]> {
+export async function lookupBarcode(code: string, signal?: AbortSignal): Promise<Ingredient[]> {
+  if (signal?.aborted) return []
   const url = `https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json?fields=${FIELDS}`
-  const data = await getJson(url)
+  const data = await getJson(url, signal)
+  if (signal?.aborted) return []
   const p: OffProduct | undefined = data?.product
   if (p) {
     const one = toIngredient({ ...p, code: p.code ?? code }, 'barcode')
@@ -103,7 +115,9 @@ export async function lookupBarcode(code: string): Promise<Ingredient[]> {
   }
   const hits = await getJson(
     `https://search.openfoodfacts.org/search?q=${encodeURIComponent(code)}&page_size=5&fields=${FIELDS}`,
+    signal,
   )
+  if (signal?.aborted) return []
   const list: OffProduct[] = hits?.hits ?? []
   return list
     .filter((h) => h.code === code)

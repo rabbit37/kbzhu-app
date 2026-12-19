@@ -51,6 +51,19 @@ function migrate(raw: unknown): Settings {
 
 export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4)
 
+function normalizeRecipes(recipes: Dish[]): Dish[] {
+  const ids = new Set<string>()
+  return recipes.map((recipe) => {
+    if (!ids.has(recipe.id)) {
+      ids.add(recipe.id)
+      return recipe
+    }
+    const copy = { ...recipe, id: uid() }
+    ids.add(copy.id)
+    return copy
+  })
+}
+
 /** черновик текущего блюда (экран 2), не рецепт */
 export function newDraft(name = 'Новое блюдо'): Dish {
   const now = Date.now()
@@ -89,6 +102,130 @@ function freshState(): State {
   }
 }
 
+type SavedState = {
+  ingredients: Ingredient[]
+  dishes: Dish[]
+  recipes: Dish[]
+  activeDishId?: string
+  settings: unknown
+  favorites?: string[]
+}
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
+const isOptNum = (v: unknown) => v === undefined || isNum(v)
+
+function isIngredient(v: unknown): v is Ingredient {
+  return (
+    isObj(v) &&
+    typeof v.id === 'string' &&
+    typeof v.name === 'string' &&
+    (v.source === 'base' || v.source === 'off' || v.source === 'manual') &&
+    isNum(v.created) &&
+    isNum(v.kcal) &&
+    isNum(v.protein) &&
+    isNum(v.fat) &&
+    isNum(v.carbs) &&
+    [v.fiber, v.salt, v.satFat].every(isOptNum)
+  )
+}
+
+function isDish(v: unknown): v is Dish {
+  return (
+    isObj(v) &&
+    typeof v.id === 'string' &&
+    typeof v.name === 'string' &&
+    typeof v.notes === 'string' &&
+    isNum(v.portions) &&
+    isNum(v.rating) &&
+    isNum(v.created) &&
+    isNum(v.updated) &&
+    isOptNum(v.weightOverride) &&
+    Array.isArray(v.items) &&
+    v.items.every(
+      (it) =>
+        isObj(it) &&
+        typeof it.ingredientId === 'string' &&
+        isNum(it.grams) &&
+        (it.cookedGrams === undefined || isNum(it.cookedGrams)),
+    )
+  )
+}
+
+/** минимальная форма сохранения: битый/неполный объект не должен ронять загрузку и запускать перезапись */
+export function isSavedState(v: unknown): v is SavedState {
+  if (!isObj(v) || !isObj(v.settings)) return false
+  if (!Array.isArray(v.ingredients) || !v.ingredients.every(isIngredient)) return false
+  if (!Array.isArray(v.dishes) || !v.dishes.every(isDish)) return false
+  if (!Array.isArray(v.recipes) || !v.recipes.every(isDish)) return false
+  if (v.activeDishId !== undefined && typeof v.activeDishId !== 'string') return false
+  if (v.favorites !== undefined && (!Array.isArray(v.favorites) || !v.favorites.every((x) => typeof x === 'string')))
+    return false
+  return true
+}
+
+export function restoreState(saved: SavedState): State {
+  // база могла расшириться: докидываем новые продукты, сохраняем правки и «мои»
+  const mine = saved.ingredients.filter((i) => i.source !== 'base')
+  // правленые базовые: дубли с одинаковым названием (старый баг с новым id) схлопываем
+  const editedByName = new Map<string, Ingredient>()
+  for (const i of saved.ingredients) {
+    if (i.source !== 'base') continue
+    const prev = editedByName.get(i.name)
+    if (!prev || i.created > prev.created) editedByName.set(i.name, i)
+  }
+  const editedBase = [...editedByName.values()].filter((i) => i.created > 0)
+  const editedNames = new Set(editedBase.map((i) => i.name))
+  const editedIds = new Set(editedBase.map((i) => i.id))
+  const ingredients = [
+    ...BASE_INGREDIENTS.filter((b) => !editedNames.has(b.name) && !editedIds.has(b.id)).map((b) => ({ ...b })),
+    ...editedBase,
+    ...mine,
+  ]
+
+  // схлопнутые дубли могли остаться в составе блюд и рецептов — перенаправляем ссылки на живой id
+  const live = new Set(ingredients.map((i) => i.id))
+  const baseIdByName = new Map(ingredients.filter((i) => i.source === 'base').map((i) => [i.name, i.id]))
+  const remap = new Map<string, string>()
+  for (const i of saved.ingredients) {
+    if (live.has(i.id)) continue
+    const to = baseIdByName.get(i.name)
+    if (to) remap.set(i.id, to)
+  }
+  const fixRefs = (d: Dish): Dish => {
+    if (!d.items.some((it) => remap.has(it.ingredientId))) return d
+    const items: Dish['items'] = []
+    for (const it of d.items) {
+      const ingredientId = remap.get(it.ingredientId) ?? it.ingredientId
+      const prev = items.find((x) => x.ingredientId === ingredientId)
+      if (!prev) {
+        items.push({ ...it, ingredientId })
+        continue
+      }
+      // после схлопывания в блюде могло оказаться два пункта одного продукта — суммируем
+      const cooked =
+        prev.cookedGrams !== undefined || it.cookedGrams !== undefined
+          ? (prev.cookedGrams ?? prev.grams) + (it.cookedGrams ?? it.grams)
+          : undefined
+      prev.grams += it.grams
+      if (cooked !== undefined) prev.cookedGrams = cooked
+    }
+    return { ...d, items }
+  }
+
+  const dishes = (saved.dishes.length ? saved.dishes : [newDraft()]).map(fixRefs)
+  return {
+    ingredients,
+    dishes,
+    recipes: normalizeRecipes(saved.recipes.map(fixRefs)),
+    activeDishId: saved.activeDishId && dishes.some((d) => d.id === saved.activeDishId)
+      ? saved.activeDishId
+      : dishes[0].id,
+    settings: migrate(saved.settings),
+    favorites: saved.favorites ?? [],
+  }
+}
+
 type Ctx = Omit<State, 'activeDishId'> & {
   activeDishId: string
   activeDish: Dish | null
@@ -103,6 +240,7 @@ type Ctx = Omit<State, 'activeDishId'> & {
   removeDish: (id: string) => void
   restoreDish: (d: Dish) => void
   saveRecipe: (d: Dish) => void
+  restoreRecipe: (d: Dish) => void
   updateRecipe: (d: Dish) => void
   removeRecipe: (id: string) => void
   setSettings: (s: Settings) => void
@@ -115,52 +253,40 @@ const StoreCtx = createContext<Ctx | null>(null)
 
 export function Store({ children }: { children: ReactNode }) {
   const [state, setState] = useState<State>(freshState)
+  // до конца загрузки UI не рендерим: иначе раннее действие потеряется при подмене state сохранённым
+  const [ready, setReady] = useState(false)
   const loaded = useRef(false)
 
   /* загрузка */
   useEffect(() => {
     let alive = true
-    get<State>(KEY)
+    get<unknown>(KEY)
       .then((saved) => {
         if (!alive) return
-        if (saved) {
-          // база могла расшириться: докидываем новые продукты, сохраняем правки и «мои»
-          const mine = saved.ingredients.filter((i) => i.source !== 'base')
-          // правленые базовые: дубли с одинаковым названием (старый баг с новым id) схлопываем
-          const editedByName = new Map<string, Ingredient>()
-          for (const i of saved.ingredients) {
-            if (i.source !== 'base') continue
-            const prev = editedByName.get(i.name)
-            if (!prev || i.created > prev.created) editedByName.set(i.name, i)
+        if (saved != null) {
+          if (!isSavedState(saved)) {
+            // повреждённое сохранение не трогаем и не считаем хранилище загруженным: писать поверх нельзя
+            console.error('kbzhu: сохранение повреждено, старые данные не перезаписываю', saved)
+            setReady(true)
+            return
           }
-          const editedBase = [...editedByName.values()].filter((i) => i.created > 0)
-          const editedNames = new Set(editedBase.map((i) => i.name))
-          const dishes = saved.dishes?.length ? saved.dishes : [newDraft()]
-          setState({
-            ingredients: [
-              ...BASE_INGREDIENTS.filter((b) => !editedNames.has(b.name)).map((b) => ({ ...b })),
-              ...editedBase,
-              ...mine,
-            ],
-            dishes,
-            recipes: saved.recipes ?? [],
-            activeDishId: saved.activeDishId && dishes.some((d) => d.id === saved.activeDishId)
-              ? saved.activeDishId
-              : dishes[0].id,
-            settings: migrate(saved.settings),
-            favorites: saved.favorites ?? [],
-          })
+          setState(restoreState(saved))
         }
         loaded.current = true
+        setReady(true)
       })
-      .catch(() => { loaded.current = true })
+      .catch((e) => {
+        // прочитать не вышло — работаем на свежем state, но старые данные не затираем
+        console.error('kbzhu: не удалось прочитать сохранение', e)
+        if (alive) setReady(true)
+      })
     return () => { alive = false }
   }, [])
 
   /* сохранение */
   useEffect(() => {
     if (!loaded.current) return
-    void set(KEY, state)
+    set(KEY, state).catch((e) => console.error('kbzhu: не удалось сохранить', e))
   }, [state])
 
   const value = useMemo<Ctx>(() => {
@@ -234,7 +360,11 @@ export function Store({ children }: { children: ReactNode }) {
           activeDishId: d.id,
         })),
 
-      saveRecipe: (d) => setState((s) => ({ ...s, recipes: [{ ...d, draft: false }, ...s.recipes] })),
+      saveRecipe: (d) => setState((s) => ({ ...s, recipes: [{ ...d, id: uid(), draft: false }, ...s.recipes] })),
+      restoreRecipe: (d) => setState((s) => ({
+        ...s,
+        recipes: s.recipes.some((x) => x.id === d.id) ? s.recipes : [{ ...d, draft: false }, ...s.recipes],
+      })),
       updateRecipe: (d) =>
         setState((s) => ({ ...s, recipes: s.recipes.map((x) => (x.id === d.id ? { ...d, draft: false } : x)) })),
       removeRecipe: (id) => setState((s) => ({ ...s, recipes: s.recipes.filter((x) => x.id !== id) })),
@@ -258,7 +388,7 @@ export function Store({ children }: { children: ReactNode }) {
     }
   }, [state])
 
-  return <StoreCtx.Provider value={value}>{children}</StoreCtx.Provider>
+  return <StoreCtx.Provider value={value}>{ready ? children : null}</StoreCtx.Provider>
 }
 
 export function useStore() {

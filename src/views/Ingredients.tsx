@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { roundAll, type Ingredient } from '../lib/calc'
-import { searchBase } from '../lib/base'
 import { lookupBarcode, searchOff } from '../lib/off'
 import { uid, useStore } from '../lib/store'
 import { Icon, NumField, Sheet, Stepper, Totals } from '../ui'
@@ -71,8 +70,8 @@ export default function IngredientsView({ toast, onAddToDish, onOpenSettings }: 
   )
   const isFav = (id: string) => favSet.has(id)
   const baseAll = useMemo(
-    () => searchBase('', 500).sort((a, b) => a.name.localeCompare(b.name, 'ru')),
-    [],
+    () => ingredients.filter((i) => i.source === 'base').sort((a, b) => a.name.localeCompare(b.name, 'ru')),
+    [ingredients],
   )
   const searching = !!q.trim()
   const local = useMemo(() => {
@@ -80,19 +79,48 @@ export default function IngredientsView({ toast, onAddToDish, onOpenSettings }: 
     const s = q.trim().toLowerCase()
     const fromMine = mine.filter((i) => i.name.toLowerCase().includes(s))
     const seen = new Set(fromMine.map((i) => i.name.toLowerCase()))
-    const fromBase = searchBase(q, 24).filter((i) => !seen.has(i.name.toLowerCase()))
+    const fromBase = baseAll
+      .map((i) => ({ i, idx: i.name.toLowerCase().indexOf(s) }))
+      .filter((x) => x.idx >= 0 && !seen.has(x.i.name.toLowerCase()))
+      .sort((a, b) => (a.idx === 0 ? 0 : 1) - (b.idx === 0 ? 0 : 1) || a.i.name.localeCompare(b.i.name, 'ru'))
+      .slice(0, 24)
+      .map((x) => x.i)
     // избранное наверх, дальше по алфавиту
     return [...fromMine, ...fromBase].sort(
       (a, b) => (favSet.has(b.id) ? 1 : 0) - (favSet.has(a.id) ? 1 : 0) || a.name.localeCompare(b.name, 'ru'),
     )
-  }, [q, mine, searching, favSet])
+  }, [q, mine, baseAll, searching, favSet])
+
+  const offReq = useRef(0)
+  const offCtrl = useRef<AbortController | null>(null)
+  const cancelOff = () => {
+    offReq.current++
+    offCtrl.current?.abort()
+    offCtrl.current = null
+  }
+  useEffect(() => () => { offReq.current++; offCtrl.current?.abort() }, [])
 
   const runOff = async () => {
-    if (!q.trim()) return
+    const query = q.trim()
+    if (!query) return
+    cancelOff()
+    const id = offReq.current
+    const ctrl = new AbortController()
+    offCtrl.current = ctrl
+    setOffResults([])
     setOnline('loading')
-    const res = await searchOff(q)
+    const res = await searchOff(query, ctrl.signal)
+    if (id !== offReq.current || ctrl.signal.aborted) return
+    offCtrl.current = null
     setOffResults(res)
     setOnline(res.length ? 'done' : 'error')
+  }
+
+  const changeQuery = (value: string) => {
+    setQ(value)
+    setOnline('idle')
+    setOffResults([])
+    cancelOff()
   }
 
   return (
@@ -114,14 +142,14 @@ export default function IngredientsView({ toast, onAddToDish, onOpenSettings }: 
         <Icon.search />
         <input
           value={q}
-          onChange={(e) => { setQ(e.target.value); setOnline('idle') }}
+          onChange={(e) => changeQuery(e.target.value)}
           placeholder="Картошка, рис, творог…"
           aria-label="Поиск продукта"
           enterKeyHint="search"
           onKeyDown={(e) => { if (e.key === 'Enter') void runOff() }}
         />
         {q && (
-          <button className="star" style={{ width: 32, height: 32 }} onClick={() => { setQ(''); setOnline('idle') }} aria-label="Очистить">
+          <button className="star" style={{ width: 44, height: 44 }} onClick={() => changeQuery('')} aria-label="Очистить">
             <Icon.close size={16} />
           </button>
         )}
@@ -229,7 +257,7 @@ export default function IngredientsView({ toast, onAddToDish, onOpenSettings }: 
         <section className="glass card">
           <button
             className="row"
-            style={{ width: '100%', border: 0, background: 'transparent', color: 'inherit', padding: 0, minHeight: 32 }}
+            style={{ width: '100%', border: 0, background: 'transparent', color: 'inherit', padding: 0, minHeight: 44 }}
             onClick={() => setBaseOpen((v) => !v)}
             aria-expanded={baseOpen}
           >
@@ -276,6 +304,7 @@ export default function IngredientsView({ toast, onAddToDish, onOpenSettings }: 
         <ScanSheet
           onClose={() => setScanOpen(false)}
           onFound={(list) => {
+            cancelOff()
             setScanOpen(false)
             // несколько записей — показываем список, выбор за пользователем
             if (list.length === 1) setPicked(list[0])
@@ -316,10 +345,15 @@ function ProductSheet(p: {
           className="btn btn--full"
           onClick={() => {
             // id стабилен: иначе повторное добавление базового продукта плодило копии и ломало суммирование
-            const ing: Ingredient = { ...draft, unverified: false, created: Date.now() }
             const changed = JSON.stringify(draft) !== JSON.stringify(p.ing)
-            if (exists || changed) updateIngredient(ing)
-            else if (draft.source !== 'base') addIngredient(ing)
+            // без правок не перезаписываем сохранённый продукт: берём его из базы как есть
+            const saved = byId.get(p.ing.id)
+            const ing: Ingredient =
+              !changed && saved ? saved : { ...draft, unverified: false, created: Date.now() }
+            if (changed) {
+              if (exists || draft.source === 'base') updateIngredient(ing)
+              else addIngredient(ing)
+            } else if (!exists && draft.source !== 'base') addIngredient(ing)
             p.onAdd(ing, grams, exists || changed)
           }}
         >
@@ -460,22 +494,54 @@ function ScanSheet(p: {
   toast: ToastApi
 }) {
   const video = useRef<HTMLVideoElement | null>(null)
+  const lookupCtrl = useRef<AbortController | null>(null)
   const [state, setState] = useState<'starting' | 'live' | 'error' | 'searching'>('starting')
   const [msg, setMsg] = useState('')
   const [code, setCode] = useState('')
+
+  const runLookup = async (text: string, scanned = false) => {
+    lookupCtrl.current?.abort()
+    const ctrl = new AbortController()
+    lookupCtrl.current = ctrl
+    setState('searching')
+    setMsg('Ищу ' + text + '…')
+    const list = await lookupBarcode(text, ctrl.signal)
+    if (ctrl.signal.aborted) return
+    lookupCtrl.current = null
+    if (list.length) p.onFound(list)
+    else {
+      if (scanned) setCode(text)
+      setState('error')
+      setMsg(scanned ? `Товара ${text} нет в OpenFoodFacts. Впишите КБЖУ вручную.` : 'Не найдено: ' + text)
+    }
+  }
 
 /* п.10: в ландшафте ролик «ложится» и штрихкод не поймать — держим портрет, пока открыт сканер.
    lock() работает только в PWA/fullscreen; в Safari откатываемся на CSS-наклон (ниже) */
   useEffect(() => {
     const so = screen.orientation as (ScreenOrientation & { lock?: (o: string) => Promise<void> }) | undefined
+    let active = true
     let locked = false
-    void so?.lock?.('portrait').then(() => { locked = true }).catch(() => { /* нет поддержки/не fullscreen */ })
-    return () => { if (locked) { try { so?.unlock() } catch { /* ignore */ } } }
+    const unlock = () => {
+      if (!locked) return
+      locked = false
+      try { so?.unlock() } catch { /* ignore */ }
+    }
+    const req = so?.lock?.('portrait')
+    if (req) {
+      void req.then(() => {
+        locked = true
+        // лок мог разрешиться уже после закрытия сканера
+        if (!active) unlock()
+      }).catch(() => { /* нет поддержки/не fullscreen */ })
+    }
+    return () => { active = false; unlock() }
   }, [])
 
   useEffect(() => {
     let stop = () => {}
     let cancelled = false
+    let controls: { stop: () => void } | null = null
 
     void (async () => {
       const { BrowserMultiFormatReader } = await import('@zxing/browser')
@@ -486,7 +552,7 @@ function ScanSheet(p: {
       })
       try {
         // environment — задняя камера; без constraints iPhone отдаёт фронтальную
-        const controls = await reader.decodeFromConstraints(
+        controls = await reader.decodeFromConstraints(
           {
             video: {
               facingMode: { ideal: 'environment' },
@@ -498,30 +564,21 @@ function ScanSheet(p: {
           (result) => {
             if (!result || cancelled) return
             cancelled = true
-            controls.stop()
-            stop = () => controls.stop()
-            const text = result.getText()
-            setState('searching')
-            setMsg('Ищу ' + text + '…')
-            void lookupBarcode(text).then((list) => {
-              if (list.length) p.onFound(list)
-              else {
-                setCode(text)
-                setState('error')
-                setMsg(`Товара ${text} нет в OpenFoodFacts. Впишите КБЖУ вручную.`)
-              }
-            })
+            stop()
+            void runLookup(result.getText(), true)
           },
         )
-        stop = () => controls.stop()
-        if (!cancelled) setState('live')
+        stop = () => controls?.stop()
+        if (cancelled) { stop(); return }
+        setState('live')
       } catch {
+        if (cancelled) return
         setState('error')
         setMsg('Камера недоступна. Нужен HTTPS и разрешение в настройках Safari.')
       }
     })()
 
-    return () => { cancelled = true; stop() }
+    return () => { cancelled = true; stop(); lookupCtrl.current?.abort() }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -541,14 +598,8 @@ function ScanSheet(p: {
             />
             <button
               className="btn"
-              disabled={code.length < 8}
-              onClick={async () => {
-                setState('searching')
-                setMsg('Ищу ' + code + '…')
-                const list = await lookupBarcode(code)
-                if (list.length) p.onFound(list)
-                else { setState('error'); setMsg('Не найдено: ' + code) }
-              }}
+              disabled={code.length < 8 || state === 'searching'}
+              onClick={() => void runLookup(code)}
             >
               Найти
             </button>

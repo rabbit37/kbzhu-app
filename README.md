@@ -10,15 +10,15 @@ PWA для iPhone: считать калории и БЖУ при готовке
 npm install
 npm run dev        # http://localhost:5173
 npm run build      # dist/ + service worker
-npm test           # 17 тестов расчёта
+npm test            # тесты расчётов, импорта и восстановления данных
 ```
 
 ## Что внутри
 
 - React 19 + TypeScript, Vite, `vite-plugin-pwa`, IndexedDB (`idb-keyval`).
-- ~90 продуктов в офлайн-базе (`src/lib/base.ts`); OpenFoodFacts — только подсказка с бейджем «проверь данные».
+- 278 продуктов в офлайн-базе (`src/lib/base.ts`); OpenFoodFacts — только подсказка с бейджем «проверь данные».
 - Сканер — `@zxing/browser`, грузится лениво.
-- 5 тем (Полдень, Роза, Бирюза, Персик, Лаванда) × светлая/тёмная, плюс авто по системе.
+- 10 тем × светлая/тёмная, плюс авто по системе.
 
 ## Ветки
 

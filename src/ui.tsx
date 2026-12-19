@@ -177,13 +177,27 @@ export function SwipeRow(p: { children: ReactNode; onDelete: () => void }) {
 
   return (
     <div className="swipe" style={dx < 0 ? { touchAction: 'none' } : undefined}>
-      <button className="swipe__action" style={{ display: dx < 0 ? 'grid' : 'none' }} onClick={p.onDelete}>
+      <button
+        className="swipe__action"
+        style={{ display: dx < 0 ? 'grid' : undefined, opacity: dx < 0 ? 1 : undefined, pointerEvents: dx < 0 ? 'auto' : undefined }}
+        onClick={p.onDelete}
+        aria-label="Удалить строку"
+      >
         <Icon.trash size={18} />
         Удалить
       </button>
       <div
         className="swipe__body"
+        role="group"
+        tabIndex={0}
+        aria-label="Строка смахивания; нажмите Delete для удаления"
         style={{ transform: `translateX(${dx}px)`, transition: start.current ? 'none' : undefined }}
+        onKeyDown={(e) => {
+          if (e.key === 'Delete' || e.key === 'Backspace') {
+            e.preventDefault()
+            p.onDelete()
+          }
+        }}
         onPointerDown={(e) => {
           if (e.pointerType === 'mouse' && e.button !== 0) return
           start.current = { x: e.clientX, y: e.clientY, open: dx < 0 }
@@ -213,13 +227,40 @@ export function SwipeRow(p: { children: ReactNode; onDelete: () => void }) {
 }
 
 /* ---------- шторка ---------- */
+const FOCUSABLE =
+  'a[href],button:not([disabled]),input:not([disabled]),textarea:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"])'
+
 export function Sheet(p: { title: string; onClose: () => void; children: ReactNode; foot?: ReactNode }) {
   const sheet = useRef<HTMLDivElement>(null)
   const drag = useRef<{ y: number } | null>(null)
   const [dy, setDy] = useState(0)
 
+  // фокус внутрь при открытии и назад на триггер при закрытии; Tab не выходит за диалог
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') p.onClose() }
+    const prevFocus = document.activeElement as HTMLElement | null
+    const root = sheet.current
+    if (root && !root.contains(document.activeElement)) {
+      root.querySelector<HTMLElement>(FOCUSABLE)?.focus()
+    }
+    return () => { if (prevFocus?.isConnected) prevFocus.focus() }
+  }, [])
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { p.onClose(); return }
+      if (e.key !== 'Tab') return
+      const root = sheet.current
+      if (!root) return
+      const items = Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE))
+        .filter((el) => el.getClientRects().length > 0)
+      if (!items.length) return
+      const first = items[0]
+      const last = items[items.length - 1]
+      const active = document.activeElement
+      if (!root.contains(active)) { e.preventDefault(); first.focus() }
+      else if (e.shiftKey && active === first) { e.preventDefault(); last.focus() }
+      else if (!e.shiftKey && active === last) { e.preventDefault(); first.focus() }
+    }
     document.addEventListener('keydown', onKey)
     const prev = document.body.style.overflow
     document.body.style.overflow = 'hidden'

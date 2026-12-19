@@ -91,6 +91,8 @@ export default function App() {
       <nav className="tabbar" aria-label="Разделы">
         <div
           className="tabbar__inner"
+          role="tablist"
+          aria-label="Разделы"
           style={{ ['--tab-index' as string]: Math.max(0, TABS.findIndex((t) => t.id === tab)) }}
         >
           {TABS.map((t) => (

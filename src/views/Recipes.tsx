@@ -5,7 +5,7 @@ import { Empty, Icon, NumField, Sheet, Stars, Stepper, Totals } from '../ui'
 import type { ToastApi } from '../App'
 
 export default function RecipesView(p: { toast: ToastApi; onOpenSettings: () => void }) {
-  const { recipes, byId, updateRecipe, saveRecipe, removeRecipe } = useStore()
+  const { recipes, byId, updateRecipe, saveRecipe, restoreRecipe, removeRecipe } = useStore()
   const [q, setQ] = useState('')
   const [sort, setSort] = useState<'new' | 'rating'>('new')
   const [open, setOpen] = useState<Dish | null>(null)
@@ -112,8 +112,13 @@ export default function RecipesView(p: { toast: ToastApi; onOpenSettings: () => 
             setOpen(null)
           }}
           onDelete={() => {
-            removeRecipe(open.id)
-            p.toast.push({ text: `«${open.name}» удалён` })
+            if (!confirm(`Удалить рецепт «${open.name || 'Без названия'}»?`)) return
+            const gone = open
+            removeRecipe(gone.id)
+            p.toast.push({
+              text: `«${gone.name}» удалён`,
+              action: { label: 'Вернуть', run: () => restoreRecipe(gone) },
+            })
             setOpen(null)
           }}
         />
@@ -243,7 +248,12 @@ function RecipeSheet(p: {
                     step={50}
                     ariaLabel={`Вес: ${ing.name}`}
                     onChange={(g) =>
-                      setItems((list) => list.map((x, j) => (j === i ? { ...x, grams: g } : x)))
+                       setItems((list) => list.map((x, j) => {
+                         if (j !== i) return x
+                         const next = { ...x, grams: g }
+                         if (g !== x.grams) delete next.cookedGrams
+                         return next
+                       }))
                     }
                   />
                 </div>
