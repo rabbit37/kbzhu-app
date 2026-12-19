@@ -13,16 +13,17 @@ type Props = {
 }
 
 /** строка продукта: слева название, справа — звёздочка «в избранное» */
-function ProductRow({ r, i, fav, onPick, onFav, right }: {
+function ProductRow({ r, i, fav, onPick, onFav, right, animate = true }: {
   r: Ingredient
   i: number
   fav: boolean
   onPick: () => void
   onFav: () => void
   right?: ReactNode
+  animate?: boolean
 }) {
   return (
-    <div className="item-row" style={{ ['--i' as string]: i }}>
+    <div className={'item-row' + (animate ? '' : ' item-row--static')} style={{ ['--i' as string]: i }}>
       <button
         className="item"
         style={{ border: 0, textAlign: 'left', background: 'transparent', color: 'inherit' }}
@@ -58,6 +59,7 @@ export default function IngredientsView({ toast, onAddToDish, onOpenSettings }: 
   const [scanOpen, setScanOpen] = useState(false)
   const [manualOpen, setManualOpen] = useState(false)
   const [baseOpen, setBaseOpen] = useState(false)
+  const [baseShown, setBaseShown] = useState(60)
 
   const favSet = useMemo(() => new Set(favorites), [favorites])
   const mine = useMemo(
@@ -258,7 +260,7 @@ export default function IngredientsView({ toast, onAddToDish, onOpenSettings }: 
           <button
             className="row"
             style={{ width: '100%', border: 0, background: 'transparent', color: 'inherit', padding: 0, minHeight: 44 }}
-            onClick={() => setBaseOpen((v) => !v)}
+            onClick={() => { setBaseOpen((v) => !v); setBaseShown(60) }}
             aria-expanded={baseOpen}
           >
             <h2 className="h2 grow" style={{ textAlign: 'left' }}>База продуктов · {baseAll.length}</h2>
@@ -266,7 +268,7 @@ export default function IngredientsView({ toast, onAddToDish, onOpenSettings }: 
           </button>
           {baseOpen && (
             <div className="list" style={{ marginTop: 8 }}>
-              {baseAll.map((r, i) => (
+              {baseAll.slice(0, baseShown).map((r, i) => (
                 <ProductRow
                   key={r.id}
                   r={r}
@@ -274,8 +276,14 @@ export default function IngredientsView({ toast, onAddToDish, onOpenSettings }: 
                   fav={isFav(r.id)}
                   onPick={() => setPicked(r)}
                   onFav={() => toggleFavorite(r.id)}
+                  animate={false}
                 />
               ))}
+              {baseShown < baseAll.length && (
+                <button className="btn btn--ghost btn--full" style={{ minHeight: 44 }} onClick={() => setBaseShown((n) => n + 60)}>
+                  Показать ещё
+                </button>
+              )}
             </div>
           )}
         </section>

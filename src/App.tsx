@@ -22,20 +22,15 @@ export default function App() {
   const [toasts, setToasts] = useState<Toast[]>([])
   const [settingsOpen, setSettingsOpen] = useState(false)
 
-  // п.6: подгонка под модель — узкая колонка на 13 Pro, широкая на 16 Pro Max.
-  // WebGL renderer даёт чип (A15/A18) — он и различает близкие по ширине модели
   useEffect(() => {
     const root = document.documentElement
-    const w = Math.min(window.innerWidth, window.screen.width)
-    root.dataset.device = w <= 375 ? 'mini' : w <= 400 ? 'pro' : w <= 420 ? 'plus' : w <= 440 ? 'promax' : 'pad'
-    let chip = ''
-    try {
-      const gl = document.createElement('canvas').getContext('webgl')
-      const info = gl?.getExtension('WEBGL_debug_renderer_info')
-      chip = String(info && gl?.getParameter(info.UNMASKED_RENDERER_WEBGL) || '')
-    } catch { /* приватный режим */ }
-    const m = chip.match(/Apple\s+(A\d+)/i)
-    if (m) root.dataset.chip = m[1].toLowerCase()
+    const updateViewportBucket = () => {
+      const w = document.documentElement.clientWidth
+      root.dataset.device = w <= 375 ? 'compact' : w <= 400 ? 'narrow' : w <= 420 ? 'medium' : w <= 440 ? 'wide' : 'tablet'
+    }
+    updateViewportBucket()
+    window.addEventListener('resize', updateViewportBucket, { passive: true })
+    return () => window.removeEventListener('resize', updateViewportBucket)
   }, [])
 
   const systemDark = useSystemDark()

@@ -54,8 +54,7 @@
   --dur: 260ms;
 
   --tabbar-h: 64px;
-  /* поля и отступы растут от узкого iPhone 13 Pro к широкому 16 Pro Max:
-     16–22 px по бокам, 16–22 px внутри карточек, ничего не липнет к кромке */
+  /* fluid spacing scales with the available viewport */
   --side: clamp(16px, 4.4vw, 22px);
   --pad-card: clamp(16px, 4.8vw, 22px);
   --gap-stack: clamp(12px, 3.6vw, 16px);
@@ -64,15 +63,12 @@
   --glow-2: transparent;
 }
 
-/* п.6: колонка под модель — ширина задаёт поля/тап-зоны, не только max-width */
-[data-device="mini"]   { --app-w: 375px; }
-[data-device="pro"]    { --app-w: 390px; }
-[data-device="plus"]   { --app-w: 414px; }
-[data-device="promax"] { --app-w: 440px; }
-[data-device="pad"]    { --app-w: 480px; }
-/* A15 — 13 Pro, A18 Pro — 16 Pro Max; добавляем к ширине, когда она на границе */
-[data-chip="a15"]      { --app-w: 390px; }
-[data-chip="a18"]      { --app-w: 440px; }
+/* Viewport buckets describe layout width, not a detected phone model. */
+[data-device="compact"] { --app-w: 375px; }
+[data-device="narrow"]  { --app-w: 390px; }
+[data-device="medium"]  { --app-w: 414px; }
+[data-device="wide"]    { --app-w: 440px; }
+[data-device="tablet"]  { --app-w: 480px; }
 
 /* ---------- шрифты: только кириллица+латиница, поставляются с приложением ---------- */
 [data-font="inter"]    { --font-ui: var(--font-inter); --font-num: var(--font-inter); }
@@ -425,9 +421,8 @@ button { cursor: pointer; }
 }
 
 /* ============ стекло ============
-   Приём Liquid Glass: размытие сильнее, чем заливка; край — не рамка,
-   а внутренняя тень по контуру; сверху наклонный блик. Ни одного
-   вложенного backdrop-filter — иначе на iPhone всё превращается в мыло. */
+   Карточки используют блик и inset-контур; backdrop blur оставлен только
+   на небольшом числе фиксированных слоёв, чтобы не размывать весь список. */
 .glass {
   position: relative;
   background:
@@ -441,8 +436,6 @@ button { cursor: pointer; }
     inset 0 -1px 0 var(--glass-shade),
     0 20px 40px -24px var(--sh-strong),
     0 2px 8px -4px var(--sh);
-  backdrop-filter: blur(34px) saturate(185%) brightness(var(--glass-bright));
-  -webkit-backdrop-filter: blur(34px) saturate(185%) brightness(var(--glass-bright));
   transition: background var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
 }
 
@@ -686,6 +679,7 @@ textarea.input { padding: 12px 14px; min-height: 92px; resize: vertical; line-he
 .item-row:last-child { border-bottom: 0; }
 .item-row > .item { flex: 1; min-width: 0; border-bottom: 0; animation: none; }
 .item-row > .star { width: var(--tap); height: var(--tap); flex: 0 0 auto; }
+.item-row--static { animation: none; }
 
 .item {
   display: flex;
