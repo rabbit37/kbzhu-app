@@ -81,7 +81,7 @@ export function newDraft(name = 'Новое блюдо'): Dish {
   }
 }
 
-type State = {
+export type State = {
   ingredients: Ingredient[]
   dishes: Dish[]
   recipes: Dish[]
@@ -237,8 +237,8 @@ type Ctx = Omit<State, 'activeDishId'> & {
   patchDish: (id: string, patch: Partial<Dish>) => void
   selectDish: (id: string) => void
   newDishDraft: () => void
-  removeDish: (id: string) => void
-  restoreDish: (d: Dish) => void
+  removeDish: (id: string) => string | undefined
+  restoreDish: (d: Dish, fallbackDraftId?: string, previousActiveDishId?: string) => void
   saveRecipe: (d: Dish) => void
   restoreRecipe: (d: Dish) => void
   updateRecipe: (d: Dish) => void
@@ -247,39 +247,82 @@ type Ctx = Omit<State, 'activeDishId'> & {
   resetBase: () => void
   favorites: string[]
   toggleFavorite: (id: string) => void
+  loadIssue: 'read' | 'corrupt' | null
+  recoveryError: string | null
+  retryLoad: () => void
+  recoverPersistence: () => Promise<void>
+}
+
+export function removeDishState(state: State, id: string, fallback?: Dish): State {
+  const dishes = state.dishes.filter((d) => d.id !== id)
+  const nextDishes = dishes.length ? dishes : [fallback ?? newDraft()]
+  return {
+    ...state,
+    dishes: nextDishes,
+    activeDishId: state.activeDishId === id ? nextDishes[0].id : state.activeDishId,
+  }
+}
+
+export function restoreDishState(state: State, dish: Dish, fallbackDraftId?: string, previousActiveDishId?: string): State {
+  const untouchedFallback = state.dishes.find((d) => d.id === fallbackDraftId)
+  const dishes = untouchedFallback?.draft && untouchedFallback.name === 'Новое блюдо' &&
+    untouchedFallback.items.length === 0 && untouchedFallback.portions === 1 && untouchedFallback.rating === 0 &&
+    untouchedFallback.notes === '' && untouchedFallback.weightOverride === undefined &&
+    untouchedFallback.created === untouchedFallback.updated
+    ? state.dishes.filter((d) => d.id !== fallbackDraftId)
+    : state.dishes
+  const restored = dishes.some((d) => d.id === dish.id) ? dishes : [...dishes, dish]
+  return {
+    ...state,
+    dishes: restored,
+    activeDishId: previousActiveDishId && restored.some((d) => d.id === previousActiveDishId)
+      ? previousActiveDishId
+      : dish.id,
+  }
 }
 
 const StoreCtx = createContext<Ctx | null>(null)
 
 export function Store({ children }: { children: ReactNode }) {
   const [state, setState] = useState<State>(freshState)
+  const stateRef = useRef(state)
+  stateRef.current = state
   // до конца загрузки UI не рендерим: иначе раннее действие потеряется при подмене state сохранённым
   const [ready, setReady] = useState(false)
   const loaded = useRef(false)
+  const [loadIssue, setLoadIssue] = useState<'read' | 'corrupt' | null>(null)
+  const [corruptData, setCorruptData] = useState<unknown>(null)
+  const [recoveryError, setRecoveryError] = useState<string | null>(null)
 
   /* загрузка */
   useEffect(() => {
     let alive = true
-    get<unknown>(KEY)
-      .then((saved) => {
-        if (!alive) return
-        if (saved != null) {
-          if (!isSavedState(saved)) {
-            // повреждённое сохранение не трогаем и не считаем хранилище загруженным: писать поверх нельзя
+    const load = () => {
+      setLoadIssue(null)
+      setRecoveryError(null)
+      get<unknown>(KEY)
+        .then((saved) => {
+          if (!alive) return
+          if (saved != null && !isSavedState(saved)) {
             console.error('kbzhu: сохранение повреждено, старые данные не перезаписываю', saved)
+            setCorruptData(saved)
+            setLoadIssue('corrupt')
             setReady(true)
             return
           }
-          setState(restoreState(saved))
-        }
-        loaded.current = true
-        setReady(true)
-      })
-      .catch((e) => {
-        // прочитать не вышло — работаем на свежем state, но старые данные не затираем
-        console.error('kbzhu: не удалось прочитать сохранение', e)
-        if (alive) setReady(true)
-      })
+          if (saved != null) setState(restoreState(saved))
+          loaded.current = true
+          setReady(true)
+        })
+        .catch((e) => {
+          console.error('kbzhu: не удалось прочитать сохранение', e)
+          if (alive) {
+            setLoadIssue('read')
+            setReady(true)
+          }
+        })
+    }
+    load()
     return () => { alive = false }
   }, [])
 
@@ -302,6 +345,42 @@ export function Store({ children }: { children: ReactNode }) {
       activeDish,
       byId,
       favorites: state.favorites,
+      loadIssue,
+      recoveryError,
+      retryLoad: () => {
+        loaded.current = false
+        setReady(false)
+        setLoadIssue(null)
+        get<unknown>(KEY).then((saved) => {
+          if (saved != null && !isSavedState(saved)) {
+            setCorruptData(saved)
+            setLoadIssue('corrupt')
+          } else {
+            if (saved != null) setState(restoreState(saved))
+            loaded.current = true
+          }
+          setReady(true)
+        }).catch((e) => {
+          console.error('kbzhu: не удалось прочитать сохранение', e)
+          setLoadIssue('read')
+          setReady(true)
+        })
+      },
+      recoverPersistence: async () => {
+        if (!loadIssue) return
+        try {
+          // Повреждённые данные сначала копируются в отдельную запись; основной ключ не трогаем при ошибке.
+          if (loadIssue === 'corrupt') await set(`${KEY}.recovery.${Date.now()}.${uid()}`, corruptData)
+          await set(KEY, stateRef.current)
+          loaded.current = true
+          setLoadIssue(null)
+          setCorruptData(null)
+          setRecoveryError(null)
+        } catch (e) {
+          console.error('kbzhu: не удалось восстановить сохранение', e)
+          setRecoveryError('Не удалось сохранить копию старых данных или записать новое сохранение.')
+        }
+      },
 
       addIngredient: (i) => setState((s) => ({ ...s, ingredients: [...s.ingredients, i] })),
       updateIngredient: (i) =>
@@ -342,23 +421,14 @@ export function Store({ children }: { children: ReactNode }) {
           return { ...s, dishes: [...s.dishes, d], activeDishId: d.id }
         }),
 
-      removeDish: (id) =>
-        setState((s) => {
-          const left = s.dishes.filter((d) => d.id !== id)
-          const dishes = left.length ? left : [newDraft()]
-          return {
-            ...s,
-            dishes,
-            activeDishId: s.activeDishId === id ? dishes[0].id : s.activeDishId,
-          }
-        }),
+      removeDish: (id) => {
+        const fallback = state.dishes.length === 1 && state.dishes[0].id === id ? newDraft() : undefined
+        setState((s) => removeDishState(s, id, fallback))
+        return fallback?.id
+      },
 
-      restoreDish: (d) =>
-        setState((s) => ({
-          ...s,
-          dishes: s.dishes.some((x) => x.id === d.id) ? s.dishes : [d, ...s.dishes],
-          activeDishId: d.id,
-        })),
+      restoreDish: (d, fallbackDraftId, previousActiveDishId) =>
+        setState((s) => restoreDishState(s, d, fallbackDraftId, previousActiveDishId)),
 
       saveRecipe: (d) => setState((s) => ({ ...s, recipes: [{ ...d, id: uid(), draft: false }, ...s.recipes] })),
       restoreRecipe: (d) => setState((s) => ({
@@ -386,7 +456,7 @@ export function Store({ children }: { children: ReactNode }) {
           ],
         })),
     }
-  }, [state])
+  }, [state, loadIssue, corruptData, recoveryError])
 
   return <StoreCtx.Provider value={value}>{ready ? children : null}</StoreCtx.Provider>
 }

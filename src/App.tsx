@@ -17,7 +17,7 @@ const TABS: { id: Tab; label: string; icon: (p: { size?: number }) => JSX.Elemen
 ]
 
 export default function App() {
-  const { settings, setSettings, activeDish, addItemToDish, patchDish } = useStore()
+  const { settings, setSettings, activeDish, addItemToDish, patchDish, loadIssue, retryLoad, recoverPersistence, recoveryError } = useStore()
   const [tab, setTab] = useState<Tab>('dish')
   const [toasts, setToasts] = useState<Toast[]>([])
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -59,6 +59,26 @@ export default function App() {
 
   return (
     <div className="app">
+      {loadIssue && (
+        <section className="glass card" role="alert" style={{ margin: 12, marginBottom: 0 }}>
+          <strong>{loadIssue === 'corrupt' ? 'Сохранение повреждено' : 'Не удалось прочитать сохранение'}</strong>
+          <p className="muted" style={{ margin: '6px 0 10px' }}>
+            {loadIssue === 'corrupt'
+              ? 'Старые данные не изменены. Можно сохранить их копию отдельно и явно заменить сохранение текущими данными.'
+              : 'Изменения пока не сохраняются. Повторите чтение; если оно не поможет, можно явно записать текущие данные поверх сохранения.'}
+          </p>
+          <div className="row" style={{ flexWrap: 'wrap' }}>
+            <button className="btn btn--ghost" onClick={retryLoad}>Повторить чтение</button>
+            <button className="btn" onClick={() => {
+              if (loadIssue === 'read' && !confirm('Сохранение не прочитано. Записать текущие данные поверх него?')) return
+              void recoverPersistence()
+            }}>
+              {loadIssue === 'corrupt' ? 'Сохранить копию и начать заново' : 'Явно сохранить текущие данные'}
+            </button>
+          </div>
+          {recoveryError && <p role="alert" style={{ marginBottom: 0 }}>{recoveryError}</p>}
+        </section>
+      )}
       {tab === 'ingredients' && (
         <IngredientsView
           toast={toastApi}

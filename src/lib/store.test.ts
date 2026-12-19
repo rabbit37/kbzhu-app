@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isSavedState, restoreState } from './store'
+import { isSavedState, removeDishState, restoreDishState, restoreState } from './store'
 import { BASE_INGREDIENTS } from './base'
 import type { Dish } from './calc'
 
@@ -91,5 +91,26 @@ describe('restoreState: ссылки после схлопывания дубл�
     expect(st.ingredients.filter((i) => i.id === base.id)).toHaveLength(1)
     expect(st.ingredients.find((i) => i.id === base.id)?.name).toBe(renamed.name)
     expect(st.dishes[0].items[0].ingredientId).toBe(base.id)
+  })
+})
+
+describe('undo удаления блюда', () => {
+  it('удаляет созданный при последнем удалении пустой черновик при восстановлении', () => {
+    const original = asSaved(saved({ activeDishId: 'd1' }))
+    const fallback = { ...dish([], 'draft'), name: 'Новое блюдо', draft: true }
+    const removed = removeDishState(original, 'd1', fallback)
+    expect(removed.dishes).toEqual([fallback])
+    expect(restoreDishState(removed, original.dishes[0], fallback.id, original.activeDishId)).toEqual(original)
+  })
+
+  it('не удаляет черновик, если пользователь успел его изменить до undo', () => {
+    const original = asSaved(saved({ activeDishId: 'd1' }))
+    const fallback = { ...dish([], 'draft'), name: 'Новое блюдо', draft: true }
+    const removed = removeDishState(original, 'd1', fallback)
+    const editedFallback = { ...fallback, updated: fallback.updated + 1 }
+    const edited = { ...removed, dishes: [editedFallback] }
+
+    const restored = restoreDishState(edited, original.dishes[0], fallback.id, original.activeDishId)
+    expect(restored.dishes).toEqual([editedFallback, original.dishes[0]])
   })
 })

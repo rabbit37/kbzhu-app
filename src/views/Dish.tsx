@@ -88,10 +88,11 @@ export default function DishView(p: { toast: ToastApi; onOpenSettings: () => voi
                   aria-label={`Удалить «${d.name || 'блюдо'}»`}
                   onClick={() => {
                     if (!confirm(`Удалить «${d.name || 'Без названия'}»?`)) return
-                    removeDish(d.id)
+                    const previousActiveDishId = activeDishId
+                    const fallbackDraftId = removeDish(d.id)
                     p.toast.push({
                       text: 'Блюдо удалено',
-                      action: { label: 'Вернуть', run: () => restoreDish(d) },
+                      action: { label: 'Вернуть', run: () => restoreDish(d, fallbackDraftId, previousActiveDishId) },
                     })
                   }}
                 >
@@ -142,6 +143,23 @@ export default function DishView(p: { toast: ToastApi; onOpenSettings: () => voi
                         ariaLabel={`Вес: ${ing.name}`}
                       />
                     </div>
+                    <label className="row" style={{ padding: '0 4px 8px', gap: 8 }}>
+                      <span className="label" style={{ margin: 0, flex: 1 }}>После готовки, г</span>
+                      <input
+                        className="input input--num"
+                        style={{ width: 110, minHeight: 44 }}
+                        inputMode="decimal"
+                        type="number"
+                        min="0"
+                        aria-label={`Вес после готовки: ${ing.name}`}
+                        placeholder={`как сырое (${it.grams})`}
+                        value={it.cookedGrams ?? ''}
+                        onChange={(e) => {
+                          const value = e.target.value === '' ? undefined : Number(e.target.value)
+                          if (value === undefined || (Number.isFinite(value) && value >= 0)) setItem(i, { cookedGrams: value })
+                        }}
+                      />
+                    </label>
                   </SwipeRow>
                 )
               })}
@@ -215,10 +233,11 @@ export default function DishView(p: { toast: ToastApi; onOpenSettings: () => voi
           style={{ minHeight: 48 }}
           onClick={() => {
             if (!confirm(`Удалить «${dish.name || 'Без названия'}»?`)) return
-            removeDish(dish.id)
+            const previousActiveDishId = activeDishId
+            const fallbackDraftId = removeDish(dish.id)
             p.toast.push({
               text: 'Блюдо удалено',
-              action: { label: 'Вернуть', run: () => restoreDish(dish) },
+              action: { label: 'Вернуть', run: () => restoreDish(dish, fallbackDraftId, previousActiveDishId) },
             })
           }}
         >
