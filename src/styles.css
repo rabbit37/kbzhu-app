@@ -297,21 +297,14 @@ body {
   transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
 }
 
-/* фон: мягкая сетка из световых пятен + глубина к низу, без резких границ */
+/* спокойный бумажный фон: акцент остаётся в содержимом, а не в хроме */
 body::before {
   content: "";
   position: fixed;
   inset: 0;
   z-index: 0;
   pointer-events: none;
-  background:
-    radial-gradient(120% 78% at 50% -18%, var(--glow-1), transparent 64%),
-    radial-gradient(88% 62% at 112% 8%, var(--glow-2), transparent 62%),
-    radial-gradient(76% 50% at -12% 92%, color-mix(in oklab, var(--accent) 22%, transparent), transparent 68%),
-    linear-gradient(172deg,
-      color-mix(in oklab, var(--bg) 90%, #fff 10%) 0%,
-      var(--bg) 42%,
-      color-mix(in oklab, var(--bg) 88%, var(--ink) 9%) 100%);
+  background: var(--bg);
   transition: background var(--dur) var(--ease);
 }
 
@@ -322,7 +315,7 @@ body::after {
   inset: 0;
   z-index: 0;
   pointer-events: none;
-  opacity: .035;
+  opacity: .018;
   mix-blend-mode: overlay;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E");
 }
@@ -363,12 +356,8 @@ button { cursor: pointer; }
   inset: 0;
   z-index: 0;
   pointer-events: none;
-  background:
-    radial-gradient(38% 26% at 82% 6%, var(--glow-1), transparent 70%),
-    radial-gradient(44% 30% at 8% 30%, var(--glow-2), transparent 72%),
-    radial-gradient(52% 30% at 50% 101%, var(--glow-1), transparent 70%),
-    radial-gradient(30% 20% at 96% 74%, color-mix(in oklab, var(--accent) 34%, transparent), transparent 72%);
-  opacity: .9;
+  background: none;
+  opacity: 0;
   transition: background var(--dur) var(--ease);
 }
 
@@ -377,17 +366,12 @@ button { cursor: pointer; }
   top: 0;
   z-index: 20;
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 8px var(--side) 12px;
-  /* прозрачное стекло: шапка = фон + blur, без плотной заливки и без линии снизу.
-     при скролле контент проходит под ней и размывается, край растворяется маской */
-  background: color-mix(in oklab, var(--bg) 46%, transparent);
-  backdrop-filter: blur(24px) saturate(150%);
-  -webkit-backdrop-filter: blur(24px) saturate(150%);
-  -webkit-mask-image: linear-gradient(to bottom, #000 72%, rgba(0, 0, 0, .82) 92%, transparent 100%);
-  mask-image: linear-gradient(to bottom, #000 72%, rgba(0, 0, 0, .82) 92%, transparent 100%);
+  padding: 16px var(--side) 12px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--brd);
 }
 
 .topbar__title {
@@ -425,17 +409,10 @@ button { cursor: pointer; }
    на небольшом числе фиксированных слоёв, чтобы не размывать весь список. */
 .glass {
   position: relative;
-  background:
-    linear-gradient(168deg, rgba(255, 255, 255, .16), rgba(255, 255, 255, 0) 46%),
-    var(--glass);
-  border: 0;
-  border-radius: var(--r-lg);
-  box-shadow:
-    inset 0 1px 0 var(--hi),
-    inset 0 0 0 1px var(--glass-ring),
-    inset 0 -1px 0 var(--glass-shade),
-    0 20px 40px -24px var(--sh-strong),
-    0 2px 8px -4px var(--sh);
+  background: rgba(var(--surface), .72);
+  border: 1px solid var(--brd);
+  border-radius: var(--r-md);
+  box-shadow: 0 8px 20px -18px var(--sh-strong);
   transition: background var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
 }
 
@@ -446,11 +423,7 @@ button { cursor: pointer; }
   inset: 0;
   border-radius: inherit;
   pointer-events: none;
-  background: linear-gradient(165deg,
-    rgba(255, 255, 255, .42) 0%,
-    rgba(255, 255, 255, .12) 22%,
-    transparent 52%);
-  opacity: var(--glass-gloss);
+  display: none;
 }
 [data-scheme="dark"] .glass::after {
   background: linear-gradient(165deg, rgba(255, 255, 255, .20) 0%, rgba(255, 255, 255, .05) 26%, transparent 58%);
@@ -489,14 +462,14 @@ button { cursor: pointer; }
   min-height: 52px;
   padding: 0 clamp(12px, 3.6vw, 20px);
   border: 0;
-  border-radius: var(--r-md);
+  border-radius: 12px;
   font-size: clamp(15px, 3.9vw, 16px);
   font-weight: 700;
   letter-spacing: -.01em;
   white-space: nowrap;
   background: var(--accent);
   color: var(--on-accent);
-  box-shadow: 0 8px 22px -6px var(--accent-shadow), inset 0 1px 0 rgba(255, 255, 255, .22);
+  box-shadow: none;
   transition: transform .16s var(--ease), filter .18s var(--ease), background .2s var(--ease);
   touch-action: manipulation;
 }
@@ -511,7 +484,7 @@ button { cursor: pointer; }
 }
 .btn--full { width: 100%; }
 .btn--ghost {
-  background: var(--glass-2);
+  background: transparent;
   color: var(--ink);
   border: 1px solid var(--brd);
   box-shadow: none;
@@ -525,10 +498,10 @@ button { cursor: pointer; }
   width: 44px;
   height: 44px;
   border: 1px solid var(--brd);
-  border-radius: var(--r-sm);
-  background: var(--glass-2);
-  color: var(--ink);
-  box-shadow: var(--field-inset);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--ink-2);
+  box-shadow: none;
   transition: transform .16s var(--ease), background .2s;
   flex: 0 0 auto;
 }
@@ -872,19 +845,10 @@ textarea.input { padding: 12px 14px; min-height: 92px; resize: vertical; line-he
   width: 100%;
   max-width: calc(var(--app-w, 480px) - 2 * var(--side));
   padding: 5px;
-  border-radius: var(--r-pill);
-  border: 0;
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, .18), rgba(255, 255, 255, 0) 58%),
-    var(--glass);
-  backdrop-filter: blur(34px) saturate(190%) brightness(var(--glass-bright));
-  -webkit-backdrop-filter: blur(34px) saturate(190%) brightness(var(--glass-bright));
-  box-shadow:
-    inset 0 1px 0 var(--hi),
-    inset 0 0 0 1px var(--glass-ring),
-    inset 0 -1px 0 var(--glass-shade),
-    0 18px 40px -16px var(--sh-strong),
-    0 2px 10px -6px var(--sh);
+  border-radius: 16px;
+  border: 1px solid var(--brd);
+  background: color-mix(in srgb, var(--bg) 92%, transparent);
+  box-shadow: 0 8px 22px -16px var(--sh-strong);
 }
 
 /* бегунок под активной вкладкой: один на весь бар, поэтому надписи стоят по центру */
@@ -895,12 +859,9 @@ textarea.input { padding: 12px 14px; min-height: 92px; resize: vertical; line-he
   bottom: 5px;
   left: 5px;
   width: calc((100% - 14px) / 3);
-  border-radius: var(--r-pill);
-  background: var(--glass-3);
-  box-shadow:
-    inset 0 1px 0 var(--hi),
-    0 1px 0 rgba(0, 0, 0, .04) inset,
-    0 3px 10px -6px var(--sh-strong);
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  box-shadow: none;
   transform: translateX(calc(var(--tab-index, 0) * (100% + 2px)));
   transition: transform .38s var(--spring);
 }
