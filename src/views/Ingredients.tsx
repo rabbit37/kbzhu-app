@@ -33,7 +33,7 @@ function ProductRow({ r, i, fav, onPick, onFav, right, animate = true }: {
           <div className="item__name">{r.name}</div>
           <div className="item__meta">
             {r.brand ? r.brand + ' · ' : ''}
-            {Math.round(r.kcal)} ккал · Б {r.protein} · Ж {r.fat} · У {r.carbs}
+            {Math.round(r.kcal)} ккал · Б {r.protein ?? '—'} · Ж {r.fat ?? '—'} · У {r.carbs ?? '—'}
           </div>
         </div>
         {right}
@@ -53,7 +53,7 @@ function ProductRow({ r, i, fav, onPick, onFav, right, animate = true }: {
 export default function IngredientsView({ toast, onAddToDish, onOpenSettings }: Props) {
   const { ingredients, byId, favorites, toggleFavorite, addIngredient } = useStore()
   const [q, setQ] = useState('')
-  const [online, setOnline] = useState<'idle' | 'loading' | 'done' | 'error'>('idle')
+  const [online, setOnline] = useState<'idle' | 'loading' | 'done' | 'empty' | 'error'>('idle')
   const [offResults, setOffResults] = useState<Ingredient[]>([])
   const [picked, setPicked] = useState<Ingredient | null>(null)
   const [scanOpen, setScanOpen] = useState(false)
@@ -111,11 +111,17 @@ export default function IngredientsView({ toast, onAddToDish, onOpenSettings }: 
     offCtrl.current = ctrl
     setOffResults([])
     setOnline('loading')
-    const res = await searchOff(query, ctrl.signal)
-    if (id !== offReq.current || ctrl.signal.aborted) return
-    offCtrl.current = null
-    setOffResults(res)
-    setOnline(res.length ? 'done' : 'error')
+    try {
+      const res = await searchOff(query, ctrl.signal)
+      if (id !== offReq.current || ctrl.signal.aborted) return
+      offCtrl.current = null
+      setOffResults(res)
+      setOnline(res.length ? 'done' : 'empty')
+    } catch {
+      if (id !== offReq.current || ctrl.signal.aborted) return
+      offCtrl.current = null
+      setOnline('error')
+    }
   }
 
   const changeQuery = (value: string) => {
@@ -174,8 +180,11 @@ export default function IngredientsView({ toast, onAddToDish, onOpenSettings }: 
         </button>
       </div>
 
+      {online === 'empty' && (
+        <p className="muted" style={{ margin: 0 }}>В OpenFoodFacts ничего не нашлось — впишите КБЖУ вручную.</p>
+      )}
       {online === 'error' && (
-        <p className="error-text" style={{ margin: 0 }}>Ничего не нашлось или нет сети — введите вручную.</p>
+        <p className="error-text" style={{ margin: 0 }}>Нет связи с OpenFoodFacts. Проверьте интернет или впишите КБЖУ вручную.</p>
       )}
 
       {offResults.length > 0 && (
@@ -513,14 +522,21 @@ function ScanSheet(p: {
     lookupCtrl.current = ctrl
     setState('searching')
     setMsg('Ищу ' + text + '…')
-    const list = await lookupBarcode(text, ctrl.signal)
-    if (ctrl.signal.aborted) return
-    lookupCtrl.current = null
-    if (list.length) p.onFound(list)
-    else {
-      if (scanned) setCode(text)
+    try {
+      const list = await lookupBarcode(text, ctrl.signal)
+      if (ctrl.signal.aborted) return
+      lookupCtrl.current = null
+      if (list.length) p.onFound(list)
+      else {
+        if (scanned) setCode(text)
+        setState('error')
+        setMsg(scanned ? `Товара ${text} нет в OpenFoodFacts. Впишите КБЖУ вручную.` : 'Не найдено: ' + text)
+      }
+    } catch {
+      if (ctrl.signal.aborted) return
+      lookupCtrl.current = null
       setState('error')
-      setMsg(scanned ? `Товара ${text} нет в OpenFoodFacts. Впишите КБЖУ вручную.` : 'Не найдено: ' + text)
+      setMsg('Нет связи с OpenFoodFacts. Проверьте интернет или впишите КБЖУ вручную.')
     }
   }
 

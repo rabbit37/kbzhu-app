@@ -23,7 +23,7 @@ function svg(size) {
 for (const size of sizes) {
   const name = size === 180 ? 'apple-touch-icon.png' : `icon-${size}.png`
   // Пишем SVG рядом; PNG генерируется отдельно (см. README иконок)
-  if (size !== 180) writeFileSync(`icons/${name.replace('.png', '.svg')}`, svg(size))
+  if (size !== 180) writeFileSync(`public/icons/${name.replace('.png', '.svg')}`, svg(size))
 }
-writeFileSync('icons/apple-touch-icon.svg', svg(180))
+writeFileSync('public/icons/apple-touch-icon.svg', svg(180))
 console.log('SVG иконки записаны')

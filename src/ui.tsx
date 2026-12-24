@@ -147,7 +147,7 @@ export function NumField(p: {
         setFocus(false)
         const n = parseNum(e.target.value)
         const v = Number.isFinite(n) && n >= 0 ? n : 0
-        p.onChange(v)
+        if (v !== p.value) p.onChange(v)
         setText(numText(v))
       }}
       onChange={(e) => {
@@ -316,21 +316,27 @@ export function Sheet(p: { title: string; onClose: () => void; children: ReactNo
 export type Toast = { id: string; text: string; action?: { label: string; run: () => void } }
 
 export function Toasts(p: { items: Toast[]; onDone: (id: string) => void }) {
-  useEffect(() => {
-    const timers = p.items.map((t) => setTimeout(() => p.onDone(t.id), 5000))
-    return () => timers.forEach(clearTimeout)
-  }, [p.items, p.onDone])
-
   return (
     <div className="toasts" aria-live="polite">
       {p.items.map((t) => (
-        <div className="toast" key={t.id}>
-          <span>{t.text}</span>
-          {t.action && (
-            <button onClick={() => { t.action!.run(); p.onDone(t.id) }}>{t.action.label}</button>
-          )}
-        </div>
+        <ToastItem key={t.id} t={t} onDone={p.onDone} />
       ))}
+    </div>
+  )
+}
+
+function ToastItem(p: { t: Toast; onDone: (id: string) => void }) {
+  const { t, onDone } = p
+  useEffect(() => {
+    const timer = setTimeout(() => onDone(t.id), 5000)
+    return () => clearTimeout(timer)
+  }, [t.id, onDone])
+  return (
+    <div className="toast">
+      <span>{t.text}</span>
+      {t.action && (
+        <button onClick={() => { t.action!.run(); onDone(t.id) }}>{t.action.label}</button>
+      )}
     </div>
   )
 }
@@ -358,50 +364,57 @@ export function Stars(p: { value: number; onChange?: (v: 1 | 2 | 3 | 4 | 5) => v
 }
 
 /* ---------- блок итогов ---------- */
+export const fmt = (n: number | undefined, d = 0) => (n === undefined ? '—' : n.toFixed(d).replace('.', ','))
+
+/** сетка КБЖУ: пустые значения показываем как «—», а не как 0 */
+export function MacroGrid(p: { m: Macros; kcalLabel?: string }) {
+  const m = p.m
+  return (
+    <div className="totals__grid">
+      <div className="totals__cell"><b>{fmt(m.kcal)}</b><span>{p.kcalLabel ?? 'ККАЛ'}</span></div>
+      <div className="totals__cell"><b style={{ color: 'var(--p)' }}>{fmt(m.protein, 1)}</b><span>БЕЛКИ</span></div>
+      <div className="totals__cell"><b style={{ color: 'var(--f)' }}>{fmt(m.fat, 1)}</b><span>ЖИРЫ</span></div>
+      <div className="totals__cell"><b style={{ color: 'var(--c)' }}>{fmt(m.carbs, 1)}</b><span>УГЛЕВ.</span></div>
+    </div>
+  )
+}
+
+export function MacroChips(p: { m: Macros }) {
+  const m = p.m
+  return (
+    <>
+      <span className="chip chip--p">Б {fmt(m.protein, 1)}</span>
+      <span className="chip chip--f">Ж {fmt(m.fat, 1)}</span>
+      <span className="chip chip--c">У {fmt(m.carbs, 1)}</span>
+    </>
+  )
+}
+
 export function Totals(p: { per100: Macros | null; total: Macros; weight: number; unit?: string }) {
-  const f = (n: number, d = 0) => n.toFixed(d).replace('.', ',')
   const a = p.per100
   return (
     <div className="totals">
       <div className="totals__hero">
-        <b>{a ? f(a.kcal) : '—'}</b>
+        <b>{a ? fmt(a.kcal) : '—'}</b>
         <span>ккал / 100 г</span>
       </div>
-      <div className="totals__grid">
-        <div className="totals__cell">
-          <b>{f(p.total.kcal)}</b>
-          <span>ККАЛ ВСЕГО</span>
-        </div>
-        <div className="totals__cell">
-          <b style={{ color: 'var(--p)' }}>{f(p.total.protein, 1)}</b>
-          <span>БЕЛКИ</span>
-        </div>
-        <div className="totals__cell">
-          <b style={{ color: 'var(--f)' }}>{f(p.total.fat, 1)}</b>
-          <span>ЖИРЫ</span>
-        </div>
-        <div className="totals__cell">
-          <b style={{ color: 'var(--c)' }}>{f(p.total.carbs, 1)}</b>
-          <span>УГЛЕВ.</span>
-        </div>
-      </div>
+      <MacroGrid m={p.total} kcalLabel="ККАЛ ВСЕГО" />
       <div className="row" style={{ marginTop: 10, gap: 6, flexWrap: 'wrap' }}>
-        <span className="chip">{f(p.weight)} г{p.unit ? ' ' + p.unit : ''}</span>
-        {p.total.fiber !== undefined && <span className="chip">Клетчатка {f(p.total.fiber, 1)}</span>}
-        {p.total.salt !== undefined && <span className="chip">Соль {f(p.total.salt, 2)}</span>}
-        {p.total.satFat !== undefined && <span className="chip">Насыщ. жиры {f(p.total.satFat, 1)}</span>}
+        <span className="chip">{fmt(p.weight)} г{p.unit ? ' ' + p.unit : ''}</span>
+        {p.total.fiber !== undefined && <span className="chip">Клетчатка {fmt(p.total.fiber, 1)}</span>}
+        {p.total.salt !== undefined && <span className="chip">Соль {fmt(p.total.salt, 2)}</span>}
+        {p.total.satFat !== undefined && <span className="chip">Насыщ. жиры {fmt(p.total.satFat, 1)}</span>}
       </div>
     </div>
   )
 }
 
-export function Empty(p: { title: string; text: string; icon?: ReactNode; action?: ReactNode }) {
+export function Empty(p: { title: string; text: string; icon?: ReactNode }) {
   return (
     <div className="empty">
       {p.icon && <div className="empty__icon">{p.icon}</div>}
       <div className="empty__title">{p.title}</div>
       <div className="empty__text">{p.text}</div>
-      {p.action}
     </div>
   )
 }

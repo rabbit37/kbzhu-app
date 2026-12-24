@@ -123,10 +123,7 @@ function isIngredient(v: unknown): v is Ingredient {
     (v.source === 'base' || v.source === 'off' || v.source === 'manual') &&
     isNum(v.created) &&
     isNum(v.kcal) &&
-    isNum(v.protein) &&
-    isNum(v.fat) &&
-    isNum(v.carbs) &&
-    [v.fiber, v.salt, v.satFat].every(isOptNum)
+    [v.protein, v.fat, v.carbs, v.fiber, v.salt, v.satFat].every(isOptNum)
   )
 }
 
@@ -232,8 +229,8 @@ type Ctx = Omit<State, 'activeDishId'> & {
   byId: Map<string, Ingredient>
   addIngredient: (i: Ingredient) => void
   updateIngredient: (i: Ingredient) => void
-  removeIngredient: (id: string) => void
   addItemToDish: (dishId: string, ingredientId: string, grams: number) => void
+  undoAddToDish: (dishId: string, ingredientId: string, grams: number) => void
   patchDish: (id: string, patch: Partial<Dish>) => void
   selectDish: (id: string) => void
   newDishDraft: () => void
@@ -251,6 +248,8 @@ type Ctx = Omit<State, 'activeDishId'> & {
   recoveryError: string | null
   retryLoad: () => void
   recoverPersistence: () => Promise<void>
+  saveError: string | null
+  retrySave: () => Promise<void>
 }
 
 export function removeDishState(state: State, id: string, fallback?: Dish): State {
@@ -281,6 +280,65 @@ export function restoreDishState(state: State, dish: Dish, fallbackDraftId?: str
   }
 }
 
+/** отмена «добавить в блюдо»: вычитаем граммы из текущего состава, а не возвращаем старый снимок */
+export function undoAddItemState(state: State, dishId: string, ingredientId: string, grams: number): State {
+  return {
+    ...state,
+    dishes: state.dishes.map((d) => {
+      if (d.id !== dishId) return d
+      let changed = false
+      const items: Dish['items'] = []
+      for (const it of d.items) {
+        if (it.ingredientId !== ingredientId) {
+          items.push(it)
+          continue
+        }
+        changed = true
+        const left = it.grams - grams
+        if (left > 0) items.push({ ...it, grams: left })
+      }
+      return changed ? { ...d, items, updated: Date.now() } : d
+    }),
+  }
+}
+
+export type LoadResult =
+  | { kind: 'ok'; state: State | null }
+  | { kind: 'corrupt'; data: unknown }
+  | { kind: 'read' }
+
+/** чтение сохранения отдельно от React: битое и нечитаемое различаются */
+export async function loadSaved(read: () => Promise<unknown>): Promise<LoadResult> {
+  try {
+    const saved = await read()
+    if (saved == null) return { kind: 'ok', state: null }
+    if (!isSavedState(saved)) return { kind: 'corrupt', data: saved }
+    return { kind: 'ok', state: restoreState(saved) }
+  } catch {
+    return { kind: 'read' }
+  }
+}
+
+/** запись восстановления: копия битых данных уходит первой; при её ошибке основной ключ не трогаем */
+export async function writeRecovered(p: {
+  issue: 'read' | 'corrupt'
+  corruptData: unknown
+  state: State
+  write: (key: string, value: unknown) => Promise<void>
+  now?: number
+  id?: string
+}): Promise<{ recoveryKey?: string }> {
+  let recoveryKey: string | undefined
+  if (p.issue === 'corrupt') {
+    recoveryKey = `${KEY}.recovery.${p.now ?? Date.now()}.${p.id ?? uid()}`
+    await p.write(recoveryKey, p.corruptData)
+  }
+  await p.write(KEY, p.state)
+  return recoveryKey ? { recoveryKey } : {}
+}
+
+const SAVE_DELAY = 400
+
 const StoreCtx = createContext<Ctx | null>(null)
 
 export function Store({ children }: { children: ReactNode }) {
@@ -290,47 +348,96 @@ export function Store({ children }: { children: ReactNode }) {
   // до конца загрузки UI не рендерим: иначе раннее действие потеряется при подмене state сохранённым
   const [ready, setReady] = useState(false)
   const loaded = useRef(false)
+  const genRef = useRef(0)
+  const pendingRef = useRef(false)
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [loadIssue, setLoadIssue] = useState<'read' | 'corrupt' | null>(null)
   const [corruptData, setCorruptData] = useState<unknown>(null)
   const [recoveryError, setRecoveryError] = useState<string | null>(null)
+  const [saveError, setSaveError] = useState<string | null>(null)
+
+  const clearPending = () => {
+    if (timerRef.current !== null) {
+      clearTimeout(timerRef.current)
+      timerRef.current = null
+    }
+    pendingRef.current = false
+  }
+
+  const write = (s: State) => {
+    const gen = genRef.current
+    return set(KEY, s)
+      .then(() => {
+        if (gen === genRef.current) setSaveError(null)
+      })
+      .catch((e) => {
+        console.error('kbzhu: не удалось сохранить', e)
+        if (gen === genRef.current) setSaveError('Не удалось сохранить изменения.')
+      })
+  }
+
+  const startLoad = () => {
+    const gen = ++genRef.current
+    clearPending()
+    loaded.current = false
+    setReady(false)
+    setLoadIssue(null)
+    setCorruptData(null)
+    setRecoveryError(null)
+    setSaveError(null)
+    void loadSaved(() => get<unknown>(KEY)).then((r) => {
+      if (gen !== genRef.current) return
+      if (r.kind === 'corrupt') {
+        console.error('kbzhu: сохранение повреждено, старые данные не перезаписываю', r.data)
+        setCorruptData(r.data)
+        setLoadIssue('corrupt')
+      } else if (r.kind === 'read') {
+        console.error('kbzhu: не удалось прочитать сохранение')
+        setLoadIssue('read')
+      } else {
+        if (r.state) setState(r.state)
+        loaded.current = true
+      }
+      setReady(true)
+    })
+  }
 
   /* загрузка */
   useEffect(() => {
-    let alive = true
-    const load = () => {
-      setLoadIssue(null)
-      setRecoveryError(null)
-      get<unknown>(KEY)
-        .then((saved) => {
-          if (!alive) return
-          if (saved != null && !isSavedState(saved)) {
-            console.error('kbzhu: сохранение повреждено, старые данные не перезаписываю', saved)
-            setCorruptData(saved)
-            setLoadIssue('corrupt')
-            setReady(true)
-            return
-          }
-          if (saved != null) setState(restoreState(saved))
-          loaded.current = true
-          setReady(true)
-        })
-        .catch((e) => {
-          console.error('kbzhu: не удалось прочитать сохранение', e)
-          if (alive) {
-            setLoadIssue('read')
-            setReady(true)
-          }
-        })
-    }
-    load()
-    return () => { alive = false }
+    startLoad()
+    return () => { genRef.current++ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  /* сохранение */
+  /* сохранение: откладываем запись, чтобы не писать IndexedDB на каждый символ */
   useEffect(() => {
     if (!loaded.current) return
-    set(KEY, state).catch((e) => console.error('kbzhu: не удалось сохранить', e))
+    pendingRef.current = true
+    if (timerRef.current !== null) clearTimeout(timerRef.current)
+    timerRef.current = setTimeout(() => {
+      timerRef.current = null
+      if (!pendingRef.current) return
+      pendingRef.current = false
+      void write(stateRef.current)
+    }, SAVE_DELAY)
   }, [state])
+
+  /* досрочный сброс при уходе со страницы; shortcut: при жёстком убийстве вкладки без pagehide/visibilitychange последние ≤SAVE_DELAY мс правок могут потеряться */
+  useEffect(() => {
+    const flush = () => {
+      if (!loaded.current || !pendingRef.current) return
+      clearPending()
+      void write(stateRef.current)
+    }
+    const onHidden = () => { if (document.visibilityState === 'hidden') flush() }
+    window.addEventListener('pagehide', flush)
+    document.addEventListener('visibilitychange', onHidden)
+    return () => {
+      window.removeEventListener('pagehide', flush)
+      document.removeEventListener('visibilitychange', onHidden)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   const value = useMemo<Ctx>(() => {
     const byId = new Map(state.ingredients.map((i) => [i.id, i]))
@@ -347,51 +454,40 @@ export function Store({ children }: { children: ReactNode }) {
       favorites: state.favorites,
       loadIssue,
       recoveryError,
-      retryLoad: () => {
-        loaded.current = false
-        setReady(false)
-        setLoadIssue(null)
-        get<unknown>(KEY).then((saved) => {
-          if (saved != null && !isSavedState(saved)) {
-            setCorruptData(saved)
-            setLoadIssue('corrupt')
-          } else {
-            if (saved != null) setState(restoreState(saved))
-            loaded.current = true
-          }
-          setReady(true)
-        }).catch((e) => {
-          console.error('kbzhu: не удалось прочитать сохранение', e)
-          setLoadIssue('read')
-          setReady(true)
-        })
-      },
+      retryLoad: startLoad,
       recoverPersistence: async () => {
         if (!loadIssue) return
         try {
+          clearPending()
           // Повреждённые данные сначала копируются в отдельную запись; основной ключ не трогаем при ошибке.
-          if (loadIssue === 'corrupt') await set(`${KEY}.recovery.${Date.now()}.${uid()}`, corruptData)
-          await set(KEY, stateRef.current)
+          await writeRecovered({
+            issue: loadIssue,
+            corruptData,
+            state: stateRef.current,
+            write: (key, value) => set(key, value),
+          })
           loaded.current = true
           setLoadIssue(null)
           setCorruptData(null)
           setRecoveryError(null)
+          setSaveError(null)
         } catch (e) {
           console.error('kbzhu: не удалось восстановить сохранение', e)
           setRecoveryError('Не удалось сохранить копию старых данных или записать новое сохранение.')
         }
       },
+      saveError,
+      retrySave: async () => {
+        clearPending()
+        await write(stateRef.current)
+      },
+
+      undoAddToDish: (dishId, ingredientId, grams) =>
+        setState((s) => undoAddItemState(s, dishId, ingredientId, grams)),
 
       addIngredient: (i) => setState((s) => ({ ...s, ingredients: [...s.ingredients, i] })),
       updateIngredient: (i) =>
         setState((s) => ({ ...s, ingredients: s.ingredients.map((x) => (x.id === i.id ? i : x)) })),
-      removeIngredient: (id) =>
-        setState((s) => ({
-          ...s,
-          ingredients: s.ingredients.filter((x) => x.id !== id),
-          dishes: s.dishes.map((d) => ({ ...d, items: d.items.filter((it) => it.ingredientId !== id) })),
-          recipes: s.recipes.map((d) => ({ ...d, items: d.items.filter((it) => it.ingredientId !== id) })),
-        })),
 
       addItemToDish: (dishId, ingredientId, grams) =>
         setState((s) => ({
@@ -456,7 +552,7 @@ export function Store({ children }: { children: ReactNode }) {
           ],
         })),
     }
-  }, [state, loadIssue, corruptData, recoveryError])
+  }, [state, loadIssue, corruptData, recoveryError, saveError])
 
   return <StoreCtx.Provider value={value}>{ready ? children : null}</StoreCtx.Provider>
 }

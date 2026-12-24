@@ -40,9 +40,9 @@ describe('OFF: *_serving — это порция, а не 100 г', () => {
     }])
     const [p] = await searchOff('крекер')
     expect(p.kcal).toBeCloseTo(100, 6)
-    expect(p.protein).toBe(0)
-    expect(p.fat).toBe(0)
-    expect(p.carbs).toBe(0)
+    expect(p.protein).toBeUndefined()
+    expect(p.fat).toBeUndefined()
+    expect(p.carbs).toBeUndefined()
   })
 
   it('нулевой serving_quantity не даёт serving fallback', async () => {
@@ -83,5 +83,39 @@ describe('OFF: отмена запросов', () => {
     ctrl.abort()
     expect(await p).toEqual([])
     expect(f).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('OFF: ошибки сети и HTTP не выдают себя за пустой результат', () => {
+  it('searchOff отклоняет промис при HTTP 500', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 500, json: async () => ({}) })))
+    await expect(searchOff('сыр')).rejects.toThrow('OFF HTTP 500')
+  })
+
+  it('searchOff отклоняет промис при сетевой ошибке', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch') }))
+    await expect(searchOff('сыр')).rejects.toThrow('Failed to fetch')
+  })
+
+  it('lookupBarcode после сбоя v2 пробует поиск по коду', async () => {
+    const f = vi.fn(async (url: string) => {
+      if (url.includes('api/v2/product')) return { ok: false, status: 500, json: async () => ({}) }
+      return {
+        ok: true,
+        json: async () => ({
+          hits: [{ code: '4600000000000', product_name: 'Кефир', nutriments: { 'energy-kcal_100g': 50 } }],
+        }),
+      }
+    })
+    vi.stubGlobal('fetch', f)
+    const list = await lookupBarcode('4600000000000')
+    expect(list).toHaveLength(1)
+    expect(list[0].name).toBe('Кефир')
+    expect(f).toHaveBeenCalledTimes(2)
+  })
+
+  it('lookupBarcode отклоняет промис, если не помог ни один путь', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch') }))
+    await expect(lookupBarcode('4600000000000')).rejects.toThrow('Failed to fetch')
   })
 })

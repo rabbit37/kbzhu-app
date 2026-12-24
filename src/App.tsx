@@ -17,7 +17,7 @@ const TABS: { id: Tab; label: string; icon: (p: { size?: number }) => JSX.Elemen
 ]
 
 export default function App() {
-  const { settings, setSettings, activeDish, addItemToDish, patchDish, loadIssue, retryLoad, recoverPersistence, recoveryError } = useStore()
+  const { settings, setSettings, activeDish, addItemToDish, undoAddToDish, loadIssue, retryLoad, recoverPersistence, recoveryError, saveError, retrySave } = useStore()
   const [tab, setTab] = useState<Tab>('dish')
   const [toasts, setToasts] = useState<Toast[]>([])
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -79,20 +79,27 @@ export default function App() {
           {recoveryError && <p role="alert" style={{ marginBottom: 0 }}>{recoveryError}</p>}
         </section>
       )}
+      {!loadIssue && saveError && (
+        <section className="glass card" role="alert" style={{ margin: 12, marginBottom: 0 }}>
+          <strong>Не удалось сохранить изменения</strong>
+          <p className="muted" style={{ margin: '6px 0 10px' }}>{saveError}</p>
+          <button className="btn" onClick={() => void retrySave()}>Повторить сохранение</button>
+        </section>
+      )}
       {tab === 'ingredients' && (
         <IngredientsView
           toast={toastApi}
           onOpenSettings={() => setSettingsOpen(true)}
           onAddToDish={(ing: Ingredient, grams: number) => {
             if (!activeDish) return
+            const dishId = activeDish.id
             const had = activeDish.items.find((it) => it.ingredientId === ing.id)
-            const before = activeDish.items
-            addItemToDish(activeDish.id, ing.id, grams)
+            addItemToDish(dishId, ing.id, grams)
             toastApi.push(
               had
                 ? {
                     text: `«${ing.name}» суммирован — стало ${had.grams + grams} г`,
-                    action: { label: 'Вернуть', run: () => patchDish(activeDish.id, { items: before }) },
+                    action: { label: 'Вернуть', run: () => undoAddToDish(dishId, ing.id, grams) },
                   }
                 : { text: `${ing.name} · ${grams} г → «${activeDish.name}»` },
             )

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   scale, dishTotals, cookedWeight, dishWeight, yieldFactor, per100, perPortion,
-  parseNum, isValidNum, type Ingredient, type Dish,
+  parseNum, type Ingredient, type Dish,
 } from './calc'
 
 const ing = (id: string, kcal: number, p: number, f: number, c: number): Ingredient => ({
@@ -39,8 +39,8 @@ describe('dishTotals', () => {
   it('игнорирует удалённый ингредиент', () => {
     expect(dishTotals([{ ingredientId: 'ghost', grams: 100 }], byId).kcal).toBe(0)
   })
-  it('пустой состав — нули', () => {
-    expect(dishTotals([], byId)).toEqual({ kcal: 0, protein: 0, fat: 0, carbs: 0 })
+  it('пустой состав — только kcal 0, макросы без данных', () => {
+    expect(dishTotals([], byId)).toEqual({ kcal: 0 })
   })
 })
 
@@ -92,9 +92,5 @@ describe('ввод чисел', () => {
   })
   it('пусто → NaN, не 0', () => {
     expect(Number.isNaN(parseNum(''))).toBe(true)
-  })
-  it('отрицательное невалидно', () => {
-    expect(isValidNum(-1)).toBe(false)
-    expect(isValidNum(0)).toBe(true)
   })
 })

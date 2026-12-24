@@ -318,20 +318,3 @@ export const BASE_INGREDIENTS = RAW.map(([name, kcal, protein, fat, carbs, fiber
   satFat,
   created: 0,
 }))
-
-/** Поиск по базе: сначала точное совпадение в начале названия */
-export function searchBase(q: string, limit = 30) {
-  const s = q.trim().toLowerCase()
-  if (!s) return BASE_INGREDIENTS.slice(0, limit)
-  const scored = BASE_INGREDIENTS
-    .map((i) => {
-      const n = i.name.toLowerCase()
-      const idx = n.indexOf(s)
-      return { i, score: idx === 0 ? 0 : idx > 0 ? 1 : -1 }
-    })
-    .filter((x) => x.score >= 0)
-  const rank = (x: (typeof scored)[number]) => x.score
-  return scored.sort((a, b) => rank(a) - rank(b) || a.i.name.localeCompare(b.i.name, 'ru'))
-    .slice(0, limit)
-    .map((x) => x.i)
-}

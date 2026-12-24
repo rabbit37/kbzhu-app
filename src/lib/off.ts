@@ -19,7 +19,7 @@ const num = (v: unknown) => {
 /** OFF отдаёт значения на 100 г в *_100g, а *_serving — на порцию.
  *  Порцию переводим в 100 г только при положительном serving_quantity (граммы):
  *  без него *_serving не per-100g и брать их нельзя. */
-function toIngredient(p: OffProduct, kind: 'search' | 'barcode'): Ingredient | null {
+function toIngredient(p: OffProduct): Ingredient | null {
   const n = p.nutriments ?? {}
   const sq = num(p.serving_quantity)
   const per100OfServing = (v: number | undefined) =>
@@ -44,31 +44,33 @@ function toIngredient(p: OffProduct, kind: 'search' | 'barcode'): Ingredient | n
     source: 'off',
     unverified: true, // краудсорсинг: пользователь обязан подтвердить
     kcal,
-    protein: num(n.proteins_100g) ?? per100OfServing(num(n.proteins_serving)) ?? 0,
-    fat: num(n.fat_100g) ?? per100OfServing(num(n.fat_serving)) ?? 0,
-    carbs: num(n.carbohydrates_100g) ?? per100OfServing(num(n.carbohydrates_serving)) ?? 0,
+    protein: num(n.proteins_100g) ?? per100OfServing(num(n.proteins_serving)),
+    fat: num(n.fat_100g) ?? per100OfServing(num(n.fat_serving)),
+    carbs: num(n.carbohydrates_100g) ?? per100OfServing(num(n.carbohydrates_serving)),
     fiber: num(n.fiber_100g),
     salt: num(n.salt_100g),
     satFat: num(n['saturated-fat_100g']),
     created: Date.now(),
-    ...(kind === 'barcode' ? {} : {}),
   }
 }
 
 const TIMEOUT = 8000
 
-async function getJson(url: string, signal?: AbortSignal) {
+async function getJson(url: string, signal?: AbortSignal): Promise<any> {
+  if (signal?.aborted) return null
   const ctrl = new AbortController()
   const t = setTimeout(() => ctrl.abort(), TIMEOUT)
   const onAbort = () => ctrl.abort()
-  if (signal?.aborted) ctrl.abort()
-  else signal?.addEventListener('abort', onAbort, { once: true })
+  signal?.addEventListener('abort', onAbort, { once: true })
   try {
     const r = await fetch(url, { signal: ctrl.signal, headers: { Accept: 'application/json' } })
-    if (!r.ok) return null
-    return await r.json()
-  } catch {
-    return null
+    if (signal?.aborted) return null
+    if (!r.ok) throw new Error(`OFF HTTP ${r.status}`)
+    const data = await r.json()
+    return signal?.aborted ? null : data
+  } catch (e) {
+    if (signal?.aborted) return null
+    throw e
   } finally {
     clearTimeout(t)
     signal?.removeEventListener('abort', onAbort)
@@ -89,10 +91,10 @@ export async function searchOff(q: string, signal?: AbortSignal): Promise<Ingred
   if (signal?.aborted) return []
   const hits: OffProduct[] = data?.hits ?? []
   return hits
-    .map((p) => toIngredient(p, 'search'))
+    .map((p) => toIngredient(p))
     .filter((x): x is Ingredient => !!x)
     // пустые карточки (0 ккал и все макросы 0) — мусор краудсорсинга
-    .filter((x) => !(x.kcal === 0 && x.protein === 0 && x.fat === 0 && x.carbs === 0))
+    .filter((x) => !(x.kcal === 0 && (x.protein ?? 0) === 0 && (x.fat ?? 0) === 0 && (x.carbs ?? 0) === 0))
     // брендовые варианты оставляем все (разное КБЖУ), но одинаковые
     // строки без бренда — оставляем только первую
     .filter((x, i, all) => {
@@ -106,12 +108,17 @@ export async function searchOff(q: string, signal?: AbortSignal): Promise<Ingred
 export async function lookupBarcode(code: string, signal?: AbortSignal): Promise<Ingredient[]> {
   if (signal?.aborted) return []
   const url = `https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json?fields=${FIELDS}`
-  const data = await getJson(url, signal)
-  if (signal?.aborted) return []
-  const p: OffProduct | undefined = data?.product
-  if (p) {
-    const one = toIngredient({ ...p, code: p.code ?? code }, 'barcode')
-    if (one) return [one]
+  try {
+    const data = await getJson(url, signal)
+    if (signal?.aborted) return []
+    const p: OffProduct | undefined = data?.product
+    if (p) {
+      const found = toIngredient({ ...p, code: p.code ?? code })
+      if (found) return [found]
+    }
+  } catch {
+    if (signal?.aborted) return []
+    // карточка не отдалась напрямую — пробуем поиск по коду ниже
   }
   const hits = await getJson(
     `https://search.openfoodfacts.org/search?q=${encodeURIComponent(code)}&page_size=5&fields=${FIELDS}`,
@@ -121,9 +128,6 @@ export async function lookupBarcode(code: string, signal?: AbortSignal): Promise
   const list: OffProduct[] = hits?.hits ?? []
   return list
     .filter((h) => h.code === code)
-    .map((h) => toIngredient(h, 'barcode'))
+    .map((h) => toIngredient(h))
     .filter((x): x is Ingredient => !!x)
 }
-
-export const offLink = (code?: string) =>
-  code ? `https://world.openfoodfacts.org/product/${code}` : 'https://world.openfoodfacts.org'

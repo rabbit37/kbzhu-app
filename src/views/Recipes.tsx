@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { uid, useStore } from '../lib/store'
-import { dishTotals, dishWeight, numText, one, parseNum, per100, perPortion, roundAll, scale, type Dish, type DishItem } from '../lib/calc'
-import { Empty, Icon, NumField, Sheet, Stars, Stepper, Totals } from '../ui'
+import { dishTotals, dishWeight, numText, parseNum, per100, perPortion, roundAll, scale, type Dish, type DishItem } from '../lib/calc'
+import { Empty, Icon, MacroChips, MacroGrid, NumField, Sheet, Stars, Stepper, Totals } from '../ui'
 import type { ToastApi } from '../App'
 
 export default function RecipesView(p: { toast: ToastApi; onOpenSettings: () => void }) {
@@ -201,12 +201,7 @@ function RecipeSheet(p: {
         {portions > 1 && portion && (
           <div>
             <span className="label">Одна порция · {Math.round(w / portions)} г</span>
-            <div className="totals__grid">
-              <div className="totals__cell"><b>{Math.round(portion.kcal)}</b><span>ККАЛ</span></div>
-              <div className="totals__cell"><b style={{ color: 'var(--p)' }}>{one(portion.protein)}</b><span>БЕЛКИ</span></div>
-              <div className="totals__cell"><b style={{ color: 'var(--f)' }}>{one(portion.fat)}</b><span>ЖИРЫ</span></div>
-              <div className="totals__cell"><b style={{ color: 'var(--c)' }}>{one(portion.carbs)}</b><span>УГЛЕВ.</span></div>
-            </div>
+            <MacroGrid m={portion} />
           </div>
         )}
 
@@ -223,9 +218,7 @@ function RecipeSheet(p: {
             <div className="totals" style={{ marginTop: 10 }}>
               <div className="totals__hero"><b>{Math.round(slice.kcal)}</b><span>ккал в {numText(asked)} г</span></div>
               <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
-                <span className="chip chip--p">Б {one(slice.protein)}</span>
-                <span className="chip chip--f">Ж {one(slice.fat)}</span>
-                <span className="chip chip--c">У {one(slice.carbs)}</span>
+                <MacroChips m={slice} />
               </div>
             </div>
           )}
@@ -282,5 +275,5 @@ function RecipeSheet(p: {
 const MONTHS = ['янв', 'фев', 'мар', 'апр', 'мая', 'июн', 'июл', 'авг', 'сен', 'окт', 'ноя', 'дек']
 export function fmtDate(ts: number) {
   const d = new Date(ts)
-  return `${d.getDate()} ${MONTHS[d.getMonth()]}`
+  return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`
 }

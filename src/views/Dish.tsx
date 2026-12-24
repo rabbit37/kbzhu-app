@@ -1,10 +1,10 @@
 import { useMemo, useRef, useState } from 'react'
 import { useStore } from '../lib/store'
 import {
-  cookedWeight, dishTotals, dishWeight, one, per100, perPortion,
+  cookedWeight, dishTotals, dishWeight, per100, perPortion,
   rawWeight, roundAll, yieldFactor, type DishItem,
 } from '../lib/calc'
-import { Empty, Icon, NumField, Sheet, Stepper, SwipeRow, Totals } from '../ui'
+import { Empty, Icon, MacroChips, MacroGrid, NumField, Sheet, Stepper, SwipeRow, Totals } from '../ui'
 import type { ToastApi } from '../App'
 
 export default function DishView(p: { toast: ToastApi; onOpenSettings: () => void }) {
@@ -213,12 +213,7 @@ export default function DishView(p: { toast: ToastApi; onOpenSettings: () => voi
                 <h2 className="h2" style={{ marginBottom: 8 }}>
                   Одна порция · {Math.round(weight / dish.portions)} г
                 </h2>
-                <div className="totals__grid">
-                  <div className="totals__cell"><b>{Math.round(portion.kcal)}</b><span>ККАЛ</span></div>
-                  <div className="totals__cell"><b style={{ color: 'var(--p)' }}>{one(portion.protein)}</b><span>БЕЛКИ</span></div>
-                  <div className="totals__cell"><b style={{ color: 'var(--f)' }}>{one(portion.fat)}</b><span>ЖИРЫ</span></div>
-                  <div className="totals__cell"><b style={{ color: 'var(--c)' }}>{one(portion.carbs)}</b><span>УГЛЕВ.</span></div>
-                </div>
+                <MacroGrid m={portion} />
               </section>
             )}
 
@@ -322,9 +317,7 @@ function MergeSheet(p: {
           <div className="totals__hero"><b>{Math.round(total.kcal)}</b><span>ккал всего</span></div>
           <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
             <span className="chip">{Math.round(weight)} г</span>
-            <span className="chip chip--p">Б {one(total.protein)}</span>
-            <span className="chip chip--f">Ж {one(total.fat)}</span>
-            <span className="chip chip--c">У {one(total.carbs)}</span>
+            <MacroChips m={total} />
             <span className="chip">{dish.portions} порц.</span>
           </div>
         </div>

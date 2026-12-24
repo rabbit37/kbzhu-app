@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isSavedState, removeDishState, restoreDishState, restoreState } from './store'
+import { isSavedState, loadSaved, removeDishState, restoreDishState, restoreState, undoAddItemState, writeRecovered } from './store'
 import { BASE_INGREDIENTS } from './base'
 import type { Dish } from './calc'
 
@@ -112,5 +112,102 @@ describe('undo удаления блюда', () => {
 
     const restored = restoreDishState(edited, original.dishes[0], fallback.id, original.activeDishId)
     expect(restored.dishes).toEqual([editedFallback, original.dishes[0]])
+  })
+})
+
+describe('undo добавления в блюдо', () => {
+  it('вычитает только добавленные граммы из текущего состава', () => {
+    const st = asSaved(saved({
+      dishes: [dish([
+        { ingredientId: base.id, grams: 150 },
+        { ingredientId: 'other', grams: 10 },
+      ])],
+    }))
+    const next = undoAddItemState(st, 'd1', base.id, 50)
+    expect(next.dishes[0].items).toEqual([
+      { ingredientId: base.id, grams: 100 },
+      { ingredientId: 'other', grams: 10 },
+    ])
+  })
+
+  it('убирает строку, если добавленные граммы покрывают её целиком', () => {
+    const st = asSaved(saved({ dishes: [dish([{ ingredientId: base.id, grams: 50 }])] }))
+    expect(undoAddItemState(st, 'd1', base.id, 50).dishes[0].items).toEqual([])
+    expect(undoAddItemState(st, 'd1', base.id, 80).dishes[0].items).toEqual([])
+  })
+
+  it('не трогает чужие блюда', () => {
+    const st = asSaved(saved({
+      dishes: [dish([{ ingredientId: base.id, grams: 50 }], 'd1'), dish([{ ingredientId: base.id, grams: 50 }], 'd2')],
+    }))
+    const next = undoAddItemState(st, 'd1', base.id, 50)
+    expect(next.dishes[1].items).toEqual([{ ingredientId: base.id, grams: 50 }])
+  })
+})
+
+describe('loadSaved', () => {
+  it('нет записи — ok с null', async () => {
+    expect(await loadSaved(async () => undefined)).toEqual({ kind: 'ok', state: null })
+  })
+
+  it('валидная запись — ok с восстановленным состоянием', async () => {
+    const r = await loadSaved(async () => saved())
+    expect(r.kind).toBe('ok')
+    if (r.kind === 'ok') expect(r.state?.ingredients).toHaveLength(BASE_INGREDIENTS.length)
+  })
+
+  it('битая запись — corrupt с исходными данными', async () => {
+    expect(await loadSaved(async () => ({ oops: 1 }))).toEqual({ kind: 'corrupt', data: { oops: 1 } })
+  })
+
+  it('ошибка чтения — read', async () => {
+    expect(await loadSaved(async () => { throw new Error('idb') })).toEqual({ kind: 'read' })
+  })
+})
+
+describe('writeRecovered', () => {
+  it('сначала пишет копию битых данных, потом основной ключ', async () => {
+    const calls: [string, unknown][] = []
+    const st = asSaved(saved())
+    const res = await writeRecovered({
+      issue: 'corrupt',
+      corruptData: { broken: true },
+      state: st,
+      write: async (k, v) => { calls.push([k, v]) },
+      now: 123,
+      id: 'abc',
+    })
+    expect(res.recoveryKey).toBe('kbzhu.v2.recovery.123.abc')
+    expect(calls).toEqual([
+      ['kbzhu.v2.recovery.123.abc', { broken: true }],
+      ['kbzhu.v2', st],
+    ])
+  })
+
+  it('при ошибке копии основной ключ не трогает', async () => {
+    const calls: string[] = []
+    await expect(writeRecovered({
+      issue: 'corrupt',
+      corruptData: { broken: true },
+      state: asSaved(saved()),
+      write: async (k) => {
+        calls.push(k)
+        if (k !== 'kbzhu.v2') throw new Error('quota')
+      },
+    })).rejects.toThrow('quota')
+    expect(calls).toHaveLength(1)
+    expect(calls[0].startsWith('kbzhu.v2.recovery.')).toBe(true)
+  })
+
+  it('для read пишет только основной ключ', async () => {
+    const calls: string[] = []
+    const res = await writeRecovered({
+      issue: 'read',
+      corruptData: null,
+      state: asSaved(saved()),
+      write: async (k) => { calls.push(k) },
+    })
+    expect(res.recoveryKey).toBeUndefined()
+    expect(calls).toEqual(['kbzhu.v2'])
   })
 })
